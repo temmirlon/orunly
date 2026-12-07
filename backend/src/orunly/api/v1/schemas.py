@@ -104,3 +104,24 @@ class CompareRequest(BaseModel):
     city_id: str
     region_ids: list[str]
     weights: dict[str, float] = Field(default_factory=dict)
+
+
+class CustomScoreRequest(BaseModel):
+    city_id: str
+    weights: dict[str, float] = Field(default_factory=dict)
+
+
+class GeocodeHitOut(BaseModel):
+    display_name: str
+    lat: float
+    lon: float
+    region_id: str | None = None
+    region_name: str | None = None
+    source: str = "osm_nominatim"
+
+
+class PointLookupOut(BaseModel):
+    lat: float
+    lon: float
+    match_mode: str
+    region: RegionFeatureOut | None = None

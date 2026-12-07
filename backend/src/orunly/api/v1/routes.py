@@ -7,10 +7,13 @@ from fastapi import APIRouter, Depends, Query
 from orunly.api.v1.schemas import (
     CityPackOut,
     CompareRequest,
+    CustomScoreRequest,
+    GeocodeHitOut,
     HealthResponse,
     MetricDefOut,
     MetricScoreBreakdownOut,
     MetricValueOut,
+    PointLookupOut,
     RegionFeatureOut,
     RegionsCollectionOut,
     RegionScoreOut,
@@ -26,6 +29,8 @@ from orunly.core.constants import (
 from orunly.core.errors import InvalidComparisonError, RegionNotFoundError
 from orunly.domain.models import MetricValue, Region, RegionScore
 from orunly.domain.ports import RegionRepository
+from orunly.geo.geocoder import Geocoder
+from orunly.geo.spatial import find_region_for_point
 from orunly.packs.registry import get_city_pack, list_city_packs
 from orunly.scoring.engine import score_regions
 
@@ -37,7 +42,13 @@ def get_repository() -> RegionRepository:
     raise RuntimeError("Repository dependency not configured")
 
 
+def get_geocoder() -> Geocoder:
+    """Overridden by the application factory."""
+    raise RuntimeError("Geocoder dependency not configured")
+
+
 RepoDep = Annotated[RegionRepository, Depends(get_repository)]
+GeocoderDep = Annotated[Geocoder, Depends(get_geocoder)]
 
 
 def _to_region_out(
@@ -217,3 +228,86 @@ def compare_regions(
             raise RegionNotFoundError(rid)
         out.append(_to_region_out(region, list(repo.list_region_metrics(rid)), scores[rid]))
     return out
+
+
+@router.post("/regions/score", response_model=RegionsCollectionOut)
+def score_with_custom_weights(
+    body: CustomScoreRequest,
+    repo: RepoDep,
+) -> RegionsCollectionOut:
+    pack = get_city_pack(body.city_id)
+    if pack is None:
+        raise RegionNotFoundError(body.city_id)
+
+    regions = list(repo.list_regions(body.city_id))
+    all_values = list(repo.list_metric_values(body.city_id))
+    metric_defs = {m.key: m for m in repo.list_metric_defs(body.city_id)}
+    weights = body.weights or pack.default_profiles[0].weights
+    scores = score_regions([r.id for r in regions], metric_defs, all_values, weights)
+
+    by_region: dict[str, list[MetricValue]] = {}
+    for mv in all_values:
+        by_region.setdefault(mv.region_id, []).append(mv)
+
+    return RegionsCollectionOut(
+        city_id=body.city_id,
+        profile_id="custom",
+        regions=[_to_region_out(r, by_region.get(r.id, []), scores[r.id]) for r in regions],
+    )
+
+
+@router.get("/geo/lookup", response_model=PointLookupOut)
+def geo_point_lookup(
+    repo: RepoDep,
+    lat: float = Query(..., ge=-90.0, le=90.0),
+    lon: float = Query(..., ge=-180.0, le=180.0),
+    city_id: str = Query(default=MUNICH_CITY_ID),
+    profile_id: str = Query(default="balanced"),
+) -> PointLookupOut:
+    pack = get_city_pack(city_id)
+    if pack is None:
+        raise RegionNotFoundError(city_id)
+
+    regions = list(repo.list_regions(city_id))
+    region, match_mode = find_region_for_point(lat, lon, regions)
+    if region is None:
+        return PointLookupOut(lat=lat, lon=lon, match_mode=match_mode, region=None)
+
+    all_values = list(repo.list_metric_values(city_id))
+    metric_defs = {m.key: m for m in repo.list_metric_defs(city_id)}
+    profile = next(
+        (p for p in pack.default_profiles if p.id == profile_id),
+        pack.default_profiles[0],
+    )
+    scores = score_regions([r.id for r in regions], metric_defs, all_values, profile.weights)
+    return PointLookupOut(
+        lat=lat,
+        lon=lon,
+        match_mode=match_mode,
+        region=_to_region_out(region, list(repo.list_region_metrics(region.id)), scores[region.id]),
+    )
+
+
+@router.get("/geo/search", response_model=list[GeocodeHitOut])
+async def geo_search_address(
+    repo: RepoDep,
+    geocoder: GeocoderDep,
+    q: str = Query(..., min_length=2, max_length=160),
+    city_id: str = Query(default=MUNICH_CITY_ID),
+) -> list[GeocodeHitOut]:
+    regions = list(repo.list_regions(city_id))
+    hits = await geocoder.search(q, limit=5)
+    results: list[GeocodeHitOut] = []
+    for hit in hits:
+        region, _mode = find_region_for_point(hit.lat, hit.lon, regions)
+        results.append(
+            GeocodeHitOut(
+                display_name=hit.display_name,
+                lat=hit.lat,
+                lon=hit.lon,
+                region_id=region.id if region else None,
+                region_name=region.name_i18n.get("de") if region else None,
+                source=hit.source,
+            )
+        )
+    return results

@@ -8,11 +8,20 @@ import pytest
 
 from orunly.api.app import create_app
 from orunly.core.config import Settings
+from orunly.geo.geocoder import GeocodeHit
+
+
+class FakeGeocoder:
+    async def search(self, query: str, limit: int = 5) -> list[GeocodeHit]:
+        del limit
+        if "marienplatz" in query.lower():
+            return [GeocodeHit("Marienplatz, München", 48.1372, 11.5755)]
+        return []
 
 
 def _make_client(tmp_path: Path) -> httpx.AsyncClient:
     settings = Settings(data_dir=tmp_path / "data", log_dir=tmp_path / "logs")
-    transport = httpx.ASGITransport(app=create_app(settings=settings))
+    transport = httpx.ASGITransport(app=create_app(settings=settings, geocoder=FakeGeocoder()))
     return httpx.AsyncClient(transport=transport, base_url="http://test")
 
 
@@ -58,3 +67,28 @@ async def test_list_regions_and_compare(tmp_path: Path) -> None:
         )
         assert invalid.status_code == 400
         assert invalid.json()["code"] == "INVALID_COMPARISON"
+
+
+@pytest.mark.asyncio
+async def test_geo_lookup_search_and_custom_score(tmp_path: Path) -> None:
+    async with _make_client(tmp_path) as client:
+        lookup = await client.get("/api/v1/geo/lookup?lat=48.1372&lon=11.5755")
+        assert lookup.status_code == 200
+        assert lookup.json()["region"]["id"] == "de-by-munich-sb01"
+
+        search = await client.get("/api/v1/geo/search?q=Marienplatz")
+        assert search.status_code == 200
+        hits: list[dict[str, Any]] = search.json()
+        assert len(hits) == 1
+        assert hits[0]["region_id"] == "de-by-munich-sb01"
+
+        custom = await client.post(
+            "/api/v1/regions/score",
+            json={
+                "city_id": "de-by-munich",
+                "weights": {"rent_net_cold_eur_sqm": 5.0, "green_space_pct": 1.0},
+            },
+        )
+        assert custom.status_code == 200
+        assert custom.json()["profile_id"] == "custom"
+        assert len(custom.json()["regions"]) == 25
