@@ -21,9 +21,11 @@ from orunly.api.v1.schemas import (
     MetricScoreBreakdownOut,
     MetricValueOut,
     PointLookupOut,
+    RadiusAnalysisOut,
     RegionFeatureOut,
     RegionsCollectionOut,
     RegionScoreOut,
+    ReverseFilterRequest,
     ScoreProfileOut,
     SourceOut,
 )
@@ -37,6 +39,7 @@ from orunly.core.errors import InvalidComparisonError, RegionNotFoundError
 from orunly.domain.models import MetricValue, Region, RegionScore
 from orunly.domain.ports import RegionRepository
 from orunly.geo.geocoder import Geocoder
+from orunly.geo.radius import MUNICH_ANCHORS, analyze_radius, estimate_transit_minutes
 from orunly.geo.spatial import find_region_for_point
 from orunly.ingestion.listing_parser import analyze_listing
 from orunly.ingestion.zensus2022 import RENT_GRID_FILENAME
@@ -274,6 +277,116 @@ def score_with_custom_weights(
         city_id=body.city_id,
         profile_id="custom",
         regions=[_to_region_out(r, by_region.get(r.id, []), scores[r.id]) for r in regions],
+    )
+
+
+@router.post("/regions/filter", response_model=RegionsCollectionOut)
+def filter_regions(
+    body: ReverseFilterRequest,
+    repo: RepoDep,
+) -> RegionsCollectionOut:
+    """Reverse search (F-14): find districts matching rent, transit, green, and travel criteria."""
+    pack = get_city_pack(body.city_id)
+    if pack is None:
+        raise RegionNotFoundError(body.city_id)
+
+    regions = list(repo.list_regions(body.city_id))
+    all_values = list(repo.list_metric_values(body.city_id))
+    metric_defs = {m.key: m for m in repo.list_metric_defs(body.city_id)}
+    profile = next(
+        (p for p in pack.default_profiles if p.id == body.profile_id),
+        pack.default_profiles[0],
+    )
+    scores = score_regions([r.id for r in regions], metric_defs, all_values, profile.weights)
+
+    by_region: dict[str, list[MetricValue]] = {}
+    for mv in all_values:
+        by_region.setdefault(mv.region_id, []).append(mv)
+
+    anchor = next((a for a in MUNICH_ANCHORS if a.id == body.anchor_id), None)
+
+    matched: list[RegionFeatureOut] = []
+    for r in regions:
+        rm_list = by_region.get(r.id, [])
+        rm = {mv.metric_key: mv.value for mv in rm_list}
+        if (
+            body.max_rent_eur_sqm is not None
+            and rm.get("rent_net_cold_eur_sqm", 999.0) > body.max_rent_eur_sqm
+        ):
+            continue
+        if (
+            body.min_transit_score is not None
+            and rm.get("transit_score", 0.0) < body.min_transit_score
+        ):
+            continue
+        if (
+            body.min_green_space_pct is not None
+            and rm.get("green_space_pct", 0.0) < body.min_green_space_pct
+        ):
+            continue
+        if (
+            body.min_amenities_15min is not None
+            and rm.get("amenities_15min", 0.0) < body.min_amenities_15min
+        ):
+            continue
+        if anchor is not None and body.max_travel_minutes is not None:
+            mins = estimate_transit_minutes(
+                r.center_lat,
+                r.center_lon,
+                anchor,
+                transit_score=rm.get("transit_score", 80.0),
+            )
+            if mins > body.max_travel_minutes:
+                continue
+        matched.append(_to_region_out(r, rm_list, scores[r.id]))
+
+    matched.sort(key=lambda item: item.score.total_score, reverse=True)
+    return RegionsCollectionOut(
+        city_id=body.city_id,
+        profile_id=profile.id,
+        regions=matched,
+    )
+
+
+@router.get("/geo/radius", response_model=RadiusAnalysisOut)
+def geo_radius_analysis(
+    repo: RepoDep,
+    data_dir: DataDirDep,
+    lat: float = Query(..., ge=-90.0, le=90.0),
+    lon: float = Query(..., ge=-180.0, le=180.0),
+    radius_m: int = Query(default=1000, ge=250, le=5000),
+    city_id: str = Query(default=MUNICH_CITY_ID),
+) -> RadiusAnalysisOut:
+    """Analyze Zensus 100m rent cells & anchor transit times within a radius (F-03)."""
+    regions = list(repo.list_regions(city_id))
+    region, _mode = find_region_for_point(lat, lon, regions)
+    transit_score = 80.0
+    if region is not None:
+        for mv in repo.list_region_metrics(region.id):
+            if mv.metric_key == "transit_score":
+                transit_score = mv.value
+                break
+
+    summary = analyze_radius(
+        lat=lat,
+        lon=lon,
+        radius_m=radius_m,
+        data_dir=data_dir,
+        transit_score=transit_score,
+    )
+    return RadiusAnalysisOut(
+        lat=summary.lat,
+        lon=summary.lon,
+        radius_m=summary.radius_m,
+        matched_region_id=region.id if region else None,
+        matched_region_name=region.name_i18n.get("de") if region else None,
+        zensus_cells=summary.zensus_cells,
+        total_units=summary.total_units,
+        avg_rent_2022_eur_sqm=summary.avg_rent_2022_eur_sqm,
+        indexed_rent_2026_est_eur_sqm=summary.indexed_rent_2026_est_eur_sqm,
+        min_rent_2022_eur_sqm=summary.min_rent_2022_eur_sqm,
+        max_rent_2022_eur_sqm=summary.max_rent_2022_eur_sqm,
+        travel_minutes=summary.travel_minutes,
     )
 
 

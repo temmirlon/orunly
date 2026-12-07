@@ -92,3 +92,24 @@ async def test_geo_lookup_search_and_custom_score(tmp_path: Path) -> None:
         assert custom.status_code == 200
         assert custom.json()["profile_id"] == "custom"
         assert len(custom.json()["regions"]) == 25
+
+        filtered = await client.post(
+            "/api/v1/regions/filter",
+            json={
+                "city_id": "de-by-munich",
+                "max_rent_eur_sqm": 18.0,
+                "min_green_space_pct": 25.0,
+                "anchor_id": "tum",
+                "max_travel_minutes": 35,
+            },
+        )
+        assert filtered.status_code == 200
+        matched: list[dict[str, Any]] = filtered.json()["regions"]
+        assert len(matched) >= 1
+        assert all(r["metrics"]["rent_net_cold_eur_sqm"]["value"] <= 18.0 for r in matched)
+
+        radius = await client.get("/api/v1/geo/radius?lat=48.1497&lon=11.5677&radius_m=1000")
+        assert radius.status_code == 200
+        rbody = radius.json()
+        assert rbody["matched_region_id"] == "de-by-munich-sb03"
+        assert rbody["travel_minutes"]["tum"] <= 6

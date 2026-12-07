@@ -111,6 +111,32 @@ class CustomScoreRequest(BaseModel):
     weights: dict[str, float] = Field(default_factory=dict)
 
 
+class ReverseFilterRequest(BaseModel):
+    city_id: str = "de-by-munich"
+    profile_id: str = "balanced"
+    max_rent_eur_sqm: float | None = None
+    min_transit_score: float | None = None
+    min_green_space_pct: float | None = None
+    min_amenities_15min: float | None = None
+    anchor_id: str | None = None
+    max_travel_minutes: int | None = None
+
+
+class RadiusAnalysisOut(BaseModel):
+    lat: float
+    lon: float
+    radius_m: int
+    matched_region_id: str | None
+    matched_region_name: str | None
+    zensus_cells: int
+    total_units: int
+    avg_rent_2022_eur_sqm: float | None
+    indexed_rent_2026_est_eur_sqm: float | None
+    min_rent_2022_eur_sqm: float | None
+    max_rent_2022_eur_sqm: float | None
+    travel_minutes: dict[str, int]
+
+
 class GeocodeHitOut(BaseModel):
     display_name: str
     lat: float
