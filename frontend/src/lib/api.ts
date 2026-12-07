@@ -29,6 +29,22 @@ export async function fetchRegions(
   return fetchJson<RegionsCollection>(`/api/v1/regions?${params.toString()}`);
 }
 
+export async function scoreWithCustomWeights(
+  cityId: string,
+  weights: Record<string, number>
+): Promise<RegionsCollection> {
+  return fetchJson<RegionsCollection>("/api/v1/regions/score", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ city_id: cityId, weights }),
+  });
+}
+
+export async function fetchRentGrid(cityId: string): Promise<GeoJSON.FeatureCollection> {
+  const params = new URLSearchParams({ city_id: cityId });
+  return fetchJson<GeoJSON.FeatureCollection>(`/api/v1/layers/rent-grid?${params.toString()}`);
+}
+
 export async function searchAddress(query: string, cityId: string): Promise<GeocodeHit[]> {
   const params = new URLSearchParams({ q: query, city_id: cityId });
   return fetchJson<GeocodeHit[]>(`/api/v1/geo/search?${params.toString()}`);

@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Plus, X } from "lucide-react";
+import { ArrowLeft, Check, Plus } from "lucide-react";
 import type { Locale, MetricDef, RegionFeature, SourceItem } from "@/lib/types";
 import { formatNumber, pickI18n, t } from "@/lib/i18n";
 
@@ -11,7 +11,7 @@ interface DistrictPanelProps {
   locale: Locale;
   isCompared: boolean;
   onToggleCompare: (regionId: string) => void;
-  onClose: () => void;
+  onBack: () => void;
 }
 
 export function DistrictPanel({
@@ -21,71 +21,70 @@ export function DistrictPanel({
   locale,
   isCompared,
   onToggleCompare,
-  onClose,
+  onBack,
 }: DistrictPanelProps) {
   const sourceById = new Map(sources.map((s) => [s.id, s]));
   const metricByKey = new Map(metrics.map((m) => [m.key, m]));
   const breakdownByKey = new Map(region.score.breakdown.map((b) => [b.metric_key, b]));
-
   const districtNumber = region.external_ids.sb_nummer ?? "";
 
   return (
-    <aside className="glass-panel fixed right-4 top-4 bottom-4 z-20 flex w-[380px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl">
-      {/* Header */}
-      <div className="flex items-start justify-between gap-3 border-b border-[var(--border)] px-5 py-4">
-        <div className="min-w-0">
-          <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--ink-muted)]">
-            {t(locale, "districtPrefix")} {districtNumber}
-          </div>
-          <h2 className="mt-0.5 truncate text-lg font-semibold leading-snug text-[var(--ink)]">
-            {pickI18n(region.name_i18n, locale)}
-          </h2>
-        </div>
+    <div className="flex h-full flex-col">
+      {/* Sub-header with smooth back action */}
+      <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-3">
+        <button
+          type="button"
+          onClick={onBack}
+          className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-[var(--ink-muted)] transition hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          {t(locale, "allDistricts")}
+        </button>
 
         <button
           type="button"
-          onClick={onClose}
-          aria-label={t(locale, "close")}
-          className="rounded-lg p-1.5 text-[var(--ink-muted)] transition hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+          onClick={() => onToggleCompare(region.id)}
+          className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+            isCompared
+              ? "bg-[var(--accent)] text-white"
+              : "border border-[var(--border-strong)] bg-[var(--surface-solid)] text-[var(--ink)] hover:border-[var(--accent)]"
+          }`}
         >
-          <X className="h-4 w-4" />
+          {isCompared ? <Check className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+          {t(locale, isCompared ? "compareAdded" : "compareAdd")}
         </button>
       </div>
 
-      {/* Scrollable dashboard body */}
-      <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
-        {/* Overall Score + Compare Action */}
-        <div className="flex items-center justify-between rounded-xl bg-[var(--surface-subtle)] px-4 py-3.5">
-          <div>
-            <div className="text-xs font-medium text-[var(--ink-muted)]">
-              {t(locale, "overallScore")}
+      {/* Scrollable dashboard */}
+      <div className="flex-1 space-y-5 overflow-y-auto px-5 py-5">
+        {/* Title & Editorial Score Hero */}
+        <div className="flex items-end justify-between gap-4">
+          <div className="min-w-0">
+            <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--ink-muted)]">
+              {t(locale, "districtPrefix")} {districtNumber}
             </div>
-            <div className="mt-0.5 flex items-baseline gap-1.5">
-              <span className="text-3xl font-semibold tracking-tight text-[var(--ink)]">
-                {formatNumber(region.score.total_score, locale, 1)}
-              </span>
-              <span className="text-xs text-[var(--ink-muted)]">/ 100</span>
-            </div>
+            <h2 className="mt-0.5 text-xl font-semibold tracking-tight text-[var(--ink)]">
+              {pickI18n(region.name_i18n, locale)}
+            </h2>
           </div>
 
-          <button
-            type="button"
-            onClick={() => onToggleCompare(region.id)}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium transition ${
-              isCompared
-                ? "bg-[var(--accent)] text-white"
-                : "border border-[var(--border-strong)] bg-[var(--surface-solid)] text-[var(--ink)] hover:border-[var(--accent)]"
-            }`}
-          >
-            {isCompared ? <Check className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
-            {t(locale, isCompared ? "compareAdded" : "compareAdd")}
-          </button>
+          <div className="shrink-0 text-right">
+            <div className="text-[10px] font-medium uppercase tracking-wider text-[var(--ink-muted)]">
+              {t(locale, "overallScore")}
+            </div>
+            <div className="mt-0.5 flex items-baseline justify-end gap-1">
+              <span className="text-3xl font-semibold tabular-nums tracking-tight text-[var(--accent)]">
+                {formatNumber(region.score.total_score, locale, 1)}
+              </span>
+              <span className="text-xs text-[var(--ink-muted)]">/100</span>
+            </div>
+          </div>
         </div>
 
         {/* Pros & Trade-offs */}
-        <div className="grid grid-cols-2 gap-2.5">
-          <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-solid)] p-3">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--accent)]">
+        <div className="grid grid-cols-2 gap-3">
+          <div className="rounded-xl bg-[var(--surface-subtle)] p-3.5">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--accent)]">
               {t(locale, "strengths")}
             </div>
             <div className="mt-2 flex flex-wrap gap-1.5">
@@ -107,8 +106,8 @@ export function DistrictPanel({
             </div>
           </div>
 
-          <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-solid)] p-3">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--warn)]">
+          <div className="rounded-xl bg-[var(--surface-subtle)] p-3.5">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--warn)]">
               {t(locale, "tradeoffs")}
             </div>
             <div className="mt-2 flex flex-wrap gap-1.5">
@@ -131,9 +130,9 @@ export function DistrictPanel({
           </div>
         </div>
 
-        {/* Metrics List */}
+        {/* Metrics Grid */}
         <div>
-          <div className="mb-2.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+          <div className="mb-3 text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
             {t(locale, "metricsTitle")}
           </div>
           <div className="space-y-2.5">
@@ -147,7 +146,7 @@ export function DistrictPanel({
               return (
                 <div
                   key={mdef.key}
-                  className="rounded-xl border border-[var(--border)] bg-[var(--surface-solid)] p-3.5"
+                  className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/60 p-3.5 transition hover:border-[var(--border-strong)]"
                 >
                   <div className="flex items-baseline justify-between gap-2">
                     <span className="text-xs font-medium text-[var(--ink)]">
@@ -161,11 +160,10 @@ export function DistrictPanel({
                     </span>
                   </div>
 
-                  {/* Calm minimal progress bar */}
                   <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-subtle)]">
                     <div
                       className="h-full rounded-full bg-[var(--accent)] transition-all duration-300"
-                      style={{ width: `${Math.max(4, pct)}%` }}
+                      style={{ width: `${Math.max(5, pct)}%` }}
                     />
                   </div>
 
@@ -185,10 +183,9 @@ export function DistrictPanel({
         </div>
       </div>
 
-      {/* Footer disclaimer */}
       <div className="border-t border-[var(--border)] px-5 py-2.5 text-[10px] text-[var(--ink-muted)]">
         {t(locale, "disclaimer")}
       </div>
-    </aside>
+    </div>
   );
 }

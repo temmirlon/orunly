@@ -11,13 +11,17 @@ interface CityMapProps {
   centerLon: number;
   defaultZoom: number;
   regions: RegionFeature[];
+  rentGrid: GeoJSON.FeatureCollection | null;
+  showRentGrid: boolean;
   activeLayer: string;
   activeMetricDef: MetricDef | null;
   selectedRegionId: string | null;
+  hoveredRegionId: string | null;
   compareIds: string[];
   theme: ThemeMode;
   locale: Locale;
   onSelectRegion: (regionId: string) => void;
+  onHoverRegion: (regionId: string | null) => void;
 }
 
 const LIGHT_STYLE = "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json";
@@ -26,6 +30,8 @@ const SOURCE_ID = "orunly-districts";
 const FILL_LAYER = "orunly-districts-fill";
 const LINE_LAYER = "orunly-districts-line";
 const ACTIVE_LINE_LAYER = "orunly-districts-active";
+const RENT_GRID_SOURCE = "orunly-rent-grid";
+const RENT_HEATMAP_LAYER = "orunly-rent-heatmap";
 
 function getRegionLayerValue(region: RegionFeature, layerKey: string): number {
   if (layerKey === "__score__") {
@@ -39,18 +45,22 @@ export function CityMap({
   centerLon,
   defaultZoom,
   regions,
+  rentGrid,
+  showRentGrid,
   activeLayer,
   activeMetricDef,
   selectedRegionId,
+  hoveredRegionId,
   compareIds,
   theme,
   locale,
   onSelectRegion,
+  onHoverRegion,
 }: CityMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const [mapReady, setMapReady] = useState(false);
-  const [hovered, setHovered] = useState<{
+  const [tooltip, setTooltip] = useState<{
     name: string;
     valueText: string;
     x: number;
@@ -59,6 +69,8 @@ export function CityMap({
 
   const onSelectRef = useRef(onSelectRegion);
   onSelectRef.current = onSelectRegion;
+  const onHoverRef = useRef(onHoverRegion);
+  onHoverRef.current = onHoverRegion;
 
   const geojson = useMemo<GeoJSON.FeatureCollection>(() => {
     const values = regions.map((r) => getRegionLayerValue(r, activeLayer));
@@ -88,17 +100,30 @@ export function CityMap({
               fillColor: color,
               valueText: formatted,
               isSelected: r.id === selectedRegionId ? 1 : 0,
+              isHovered: r.id === hoveredRegionId ? 1 : 0,
               isCompared: compareIds.includes(r.id) ? 1 : 0,
             },
           };
         }),
     };
-  }, [regions, activeLayer, activeMetricDef, theme, locale, selectedRegionId, compareIds]);
+  }, [
+    regions,
+    activeLayer,
+    activeMetricDef,
+    theme,
+    locale,
+    selectedRegionId,
+    hoveredRegionId,
+    compareIds,
+  ]);
 
   const geojsonRef = useRef(geojson);
   geojsonRef.current = geojson;
+  const rentGridRef = useRef(rentGrid);
+  rentGridRef.current = rentGrid;
+  const showRentGridRef = useRef(showRentGrid);
+  showRentGridRef.current = showRentGrid;
 
-  // Initialize MapLibre instance
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
@@ -114,9 +139,12 @@ export function CityMap({
 
     const syncLayers = () => {
       if (!map.getSource(SOURCE_ID)) {
-        map.addSource(SOURCE_ID, {
+        map.addSource(SOURCE_ID, { type: "geojson", data: geojsonRef.current });
+      }
+      if (!map.getSource(RENT_GRID_SOURCE)) {
+        map.addSource(RENT_GRID_SOURCE, {
           type: "geojson",
-          data: geojsonRef.current,
+          data: rentGridRef.current ?? { type: "FeatureCollection", features: [] },
         });
       }
 
@@ -127,11 +155,61 @@ export function CityMap({
           source: SOURCE_ID,
           paint: {
             "fill-color": ["get", "fillColor"],
-            "fill-opacity": [
-              "case",
-              ["==", ["get", "isSelected"], 1],
-              0.78,
-              0.56,
+            "fill-opacity": showRentGridRef.current
+              ? 0.08
+              : [
+                  "case",
+                  ["==", ["get", "isSelected"], 1],
+                  0.78,
+                  ["==", ["get", "isHovered"], 1],
+                  0.68,
+                  0.52,
+                ],
+          },
+        });
+      }
+
+      if (!map.getLayer(RENT_HEATMAP_LAYER)) {
+        map.addLayer({
+          id: RENT_HEATMAP_LAYER,
+          type: "heatmap",
+          source: RENT_GRID_SOURCE,
+          layout: {
+            visibility: showRentGridRef.current ? "visible" : "none",
+          },
+          paint: {
+            "heatmap-weight": [
+              "interpolate",
+              ["linear"],
+              ["get", "rent"],
+              8,
+              0.15,
+              13,
+              0.5,
+              18,
+              0.85,
+              24,
+              1.0,
+            ],
+            "heatmap-intensity": ["interpolate", ["linear"], ["zoom"], 10, 0.85, 14, 1.8],
+            "heatmap-radius": ["interpolate", ["linear"], ["zoom"], 10, 12, 13, 24, 15, 36],
+            "heatmap-opacity": 0.78,
+            "heatmap-color": [
+              "interpolate",
+              ["linear"],
+              ["heatmap-density"],
+              0,
+              "rgba(47, 93, 80, 0)",
+              0.2,
+              "#CFE0D5",
+              0.45,
+              "#DFDFC9",
+              0.65,
+              "#E3C6A8",
+              0.85,
+              "#D49A7A",
+              1.0,
+              "#AE644E",
             ],
           },
         });
@@ -143,7 +221,7 @@ export function CityMap({
           type: "line",
           source: SOURCE_ID,
           paint: {
-            "line-color": theme === "dark" ? "rgba(255,255,255,0.22)" : "rgba(28,29,31,0.22)",
+            "line-color": theme === "dark" ? "rgba(255,255,255,0.22)" : "rgba(28,29,31,0.2)",
             "line-width": 1,
           },
         });
@@ -160,6 +238,8 @@ export function CityMap({
               "case",
               ["==", ["get", "isSelected"], 1],
               2.5,
+              ["==", ["get", "isHovered"], 1],
+              1.8,
               ["==", ["get", "isCompared"], 1],
               2.0,
               0,
@@ -177,7 +257,9 @@ export function CityMap({
       map.getCanvas().style.cursor = "pointer";
       const feat = e.features?.[0];
       if (!feat?.properties) return;
-      setHovered({
+      const id = String(feat.properties.id ?? "");
+      onHoverRef.current(id || null);
+      setTooltip({
         name: String(feat.properties.name ?? ""),
         valueText: String(feat.properties.valueText ?? ""),
         x: e.point.x,
@@ -187,7 +269,8 @@ export function CityMap({
 
     map.on("mouseleave", FILL_LAYER, () => {
       map.getCanvas().style.cursor = "";
-      setHovered(null);
+      onHoverRef.current(null);
+      setTooltip(null);
     });
 
     map.on("click", FILL_LAYER, (e) => {
@@ -208,7 +291,6 @@ export function CityMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [centerLat, centerLon, defaultZoom]);
 
-  // Switch basemap style when theme changes
   const prevThemeRef = useRef<ThemeMode>(theme);
   useEffect(() => {
     const map = mapRef.current;
@@ -218,17 +300,45 @@ export function CityMap({
     map.setStyle(theme === "dark" ? DARK_STYLE : LIGHT_STYLE);
   }, [theme]);
 
-  // Update GeoJSON data whenever regions, layer, profile, selection, or theme updates
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
     const src = map.getSource(SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
-    if (src) {
-      src.setData(geojson);
-    }
+    if (src) src.setData(geojson);
   }, [geojson, mapReady]);
 
-  // Smooth flyTo when selecting a region
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const gridSrc = map.getSource(RENT_GRID_SOURCE) as maplibregl.GeoJSONSource | undefined;
+    if (gridSrc && rentGrid) {
+      gridSrc.setData(rentGrid);
+    }
+    if (map.getLayer(RENT_HEATMAP_LAYER)) {
+      map.setLayoutProperty(
+        RENT_HEATMAP_LAYER,
+        "visibility",
+        showRentGrid ? "visible" : "none"
+      );
+    }
+    if (map.getLayer(FILL_LAYER)) {
+      map.setPaintProperty(
+        FILL_LAYER,
+        "fill-opacity",
+        showRentGrid
+          ? 0.08
+          : [
+              "case",
+              ["==", ["get", "isSelected"], 1],
+              0.78,
+              ["==", ["get", "isHovered"], 1],
+              0.68,
+              0.52,
+            ]
+      );
+    }
+  }, [rentGrid, showRentGrid, mapReady]);
+
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !selectedRegionId) return;
@@ -237,7 +347,7 @@ export function CityMap({
     map.flyTo({
       center: [target.center_lon, target.center_lat],
       zoom: Math.max(map.getZoom(), 12.1),
-      duration: 650,
+      duration: 600,
       essential: true,
     });
   }, [selectedRegionId, regions]);
@@ -245,15 +355,15 @@ export function CityMap({
   return (
     <div className="relative h-full w-full">
       <div ref={containerRef} className="h-full w-full" />
-      {hovered && (
+      {tooltip && (
         <div
-          className="glass-panel pointer-events-none fixed z-30 rounded-xl px-3 py-2 text-xs transition-opacity"
+          className="glass-panel pointer-events-none absolute z-20 rounded-xl px-3 py-2 text-xs transition-opacity"
           style={{
-            left: Math.min(hovered.x + 16, typeof window !== "undefined" ? window.innerWidth - 220 : hovered.x),
-            top: Math.max(16, hovered.y - 54),
+            left: Math.min(tooltip.x + 14, 520),
+            top: Math.max(14, tooltip.y - 52),
           }}
         >
-          <div className="font-semibold text-[var(--ink)]">{hovered.name}</div>
+          <div className="font-semibold text-[var(--ink)]">{tooltip.name}</div>
           <div className="mt-0.5 text-[var(--ink-muted)]">
             {activeLayer === "__score__"
               ? t(locale, "overallScore")
@@ -261,7 +371,7 @@ export function CityMap({
                 ? pickI18n(activeMetricDef.label_i18n, locale)
                 : ""}
             :{" "}
-            <span className="font-medium text-[var(--ink)]">{hovered.valueText}</span>
+            <span className="font-medium text-[var(--ink)]">{tooltip.valueText}</span>
           </div>
         </div>
       )}
