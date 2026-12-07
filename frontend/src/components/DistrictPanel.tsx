@@ -10,6 +10,7 @@ interface DistrictPanelProps {
   sources: SourceItem[];
   locale: Locale;
   isCompared: boolean;
+  liveAskingSummary?: { avg_asking_eur_sqm: number; count: number } | null;
   onToggleCompare: (regionId: string) => void;
   onBack: () => void;
 }
@@ -20,6 +21,7 @@ export function DistrictPanel({
   sources,
   locale,
   isCompared,
+  liveAskingSummary,
   onToggleCompare,
   onBack,
 }: DistrictPanelProps) {
@@ -82,6 +84,17 @@ export function DistrictPanel({
         </div>
 
         {/* Pros & Trade-offs */}
+        {liveAskingSummary && (
+          <div className="flex items-center justify-between rounded-xl border border-[var(--accent)]/30 bg-[var(--accent-soft)] px-4 py-3 text-xs">
+            <span className="font-medium text-[var(--ink)]">
+              {t(locale, "liveAskingRent")} ({liveAskingSummary.count})
+            </span>
+            <span className="text-sm font-semibold tabular-nums text-[var(--accent)]">
+              {formatNumber(liveAskingSummary.avg_asking_eur_sqm, locale, 2)} €/m²
+            </span>
+          </div>
+        )}
+
         <div className="grid grid-cols-2 gap-3">
           <div className="rounded-xl bg-[var(--surface-subtle)] p-3.5">
             <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--accent)]">

@@ -2,7 +2,14 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
-import type { Locale, MetricDef, RegionFeature, ThemeMode } from "@/lib/types";
+import type {
+  Locale,
+  MetricDef,
+  RadiusAnalysis,
+  RegionFeature,
+  SavedListing,
+  ThemeMode,
+} from "@/lib/types";
 import { formatNumber, pickI18n, t } from "@/lib/i18n";
 import { getRamp, interpolateColor } from "@/lib/palette";
 
@@ -11,8 +18,12 @@ interface CityMapProps {
   centerLon: number;
   defaultZoom: number;
   regions: RegionFeature[];
+  filteredIds: Set<string> | null;
   rentGrid: GeoJSON.FeatureCollection | null;
   showRentGrid: boolean;
+  savedListings: SavedListing[];
+  radiusMode: boolean;
+  radiusResult: RadiusAnalysis | null;
   activeLayer: string;
   activeMetricDef: MetricDef | null;
   selectedRegionId: string | null;
@@ -22,6 +33,7 @@ interface CityMapProps {
   locale: Locale;
   onSelectRegion: (regionId: string) => void;
   onHoverRegion: (regionId: string | null) => void;
+  onRadiusClick: (lat: number, lon: number) => void;
 }
 
 const LIGHT_STYLE = "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json";
@@ -32,6 +44,11 @@ const LINE_LAYER = "orunly-districts-line";
 const ACTIVE_LINE_LAYER = "orunly-districts-active";
 const RENT_GRID_SOURCE = "orunly-rent-grid";
 const RENT_HEATMAP_LAYER = "orunly-rent-heatmap";
+const RADIUS_SOURCE = "orunly-radius";
+const RADIUS_FILL_LAYER = "orunly-radius-fill";
+const RADIUS_LINE_LAYER = "orunly-radius-line";
+const LISTINGS_SOURCE = "orunly-listings";
+const LISTINGS_LAYER = "orunly-listings-pins";
 
 function getRegionLayerValue(region: RegionFeature, layerKey: string): number {
   if (layerKey === "__score__") {
@@ -40,13 +57,39 @@ function getRegionLayerValue(region: RegionFeature, layerKey: string): number {
   return region.metrics[layerKey]?.value ?? 0;
 }
 
+function makeCirclePolygon(lat: number, lon: number, radiusM: number): GeoJSON.FeatureCollection {
+  const steps = 64;
+  const latRad = (lat * Math.PI) / 180;
+  const dLat = radiusM / 111_320;
+  const dLon = radiusM / (111_320 * Math.cos(latRad));
+  const ring: [number, number][] = [];
+  for (let i = 0; i <= steps; i++) {
+    const theta = (i / steps) * 2 * Math.PI;
+    ring.push([lon + dLon * Math.cos(theta), lat + dLat * Math.sin(theta)]);
+  }
+  return {
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        geometry: { type: "Polygon", coordinates: [ring] },
+        properties: {},
+      },
+    ],
+  };
+}
+
 export function CityMap({
   centerLat,
   centerLon,
   defaultZoom,
   regions,
+  filteredIds,
   rentGrid,
   showRentGrid,
+  savedListings,
+  radiusMode,
+  radiusResult,
   activeLayer,
   activeMetricDef,
   selectedRegionId,
@@ -56,6 +99,7 @@ export function CityMap({
   locale,
   onSelectRegion,
   onHoverRegion,
+  onRadiusClick,
 }: CityMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -71,6 +115,10 @@ export function CityMap({
   onSelectRef.current = onSelectRegion;
   const onHoverRef = useRef(onHoverRegion);
   onHoverRef.current = onHoverRegion;
+  const onRadiusClickRef = useRef(onRadiusClick);
+  onRadiusClickRef.current = onRadiusClick;
+  const radiusModeRef = useRef(radiusMode);
+  radiusModeRef.current = radiusMode;
 
   const geojson = useMemo<GeoJSON.FeatureCollection>(() => {
     const values = regions.map((r) => getRegionLayerValue(r, activeLayer));
@@ -89,6 +137,7 @@ export function CityMap({
             activeLayer === "__score__"
               ? `${formatNumber(val, locale, 1)} / 100`
               : `${formatNumber(val, locale, activeMetricDef?.decimals ?? 1)} ${activeMetricDef?.unit ?? ""}`.trim();
+          const dimmed = filteredIds !== null && !filteredIds.has(r.id) ? 1 : 0;
 
           return {
             type: "Feature" as const,
@@ -102,12 +151,14 @@ export function CityMap({
               isSelected: r.id === selectedRegionId ? 1 : 0,
               isHovered: r.id === hoveredRegionId ? 1 : 0,
               isCompared: compareIds.includes(r.id) ? 1 : 0,
+              isDimmed: dimmed,
             },
           };
         }),
     };
   }, [
     regions,
+    filteredIds,
     activeLayer,
     activeMetricDef,
     theme,
@@ -117,12 +168,44 @@ export function CityMap({
     compareIds,
   ]);
 
+  const listingsGeojson = useMemo<GeoJSON.FeatureCollection>(
+    () => ({
+      type: "FeatureCollection",
+      features: savedListings
+        .filter((l) => l.lat !== null && l.lon !== null)
+        .map((l) => ({
+          type: "Feature" as const,
+          geometry: {
+            type: "Point" as const,
+            coordinates: [l.lon as number, l.lat as number],
+          },
+          properties: {
+            id: l.id,
+            title: l.title,
+            region_id: l.matched_region_id ?? "",
+            price: l.price_per_sqm ?? 0,
+            verdict: l.verdict,
+          },
+        })),
+    }),
+    [savedListings]
+  );
+
+  const radiusGeojson = useMemo<GeoJSON.FeatureCollection>(() => {
+    if (!radiusResult) return { type: "FeatureCollection", features: [] };
+    return makeCirclePolygon(radiusResult.lat, radiusResult.lon, radiusResult.radius_m);
+  }, [radiusResult]);
+
   const geojsonRef = useRef(geojson);
   geojsonRef.current = geojson;
   const rentGridRef = useRef(rentGrid);
   rentGridRef.current = rentGrid;
   const showRentGridRef = useRef(showRentGrid);
   showRentGridRef.current = showRentGrid;
+  const listingsRef = useRef(listingsGeojson);
+  listingsRef.current = listingsGeojson;
+  const radiusRef = useRef(radiusGeojson);
+  radiusRef.current = radiusGeojson;
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -147,6 +230,12 @@ export function CityMap({
           data: rentGridRef.current ?? { type: "FeatureCollection", features: [] },
         });
       }
+      if (!map.getSource(RADIUS_SOURCE)) {
+        map.addSource(RADIUS_SOURCE, { type: "geojson", data: radiusRef.current });
+      }
+      if (!map.getSource(LISTINGS_SOURCE)) {
+        map.addSource(LISTINGS_SOURCE, { type: "geojson", data: listingsRef.current });
+      }
 
       if (!map.getLayer(FILL_LAYER)) {
         map.addLayer({
@@ -159,6 +248,8 @@ export function CityMap({
               ? 0.08
               : [
                   "case",
+                  ["==", ["get", "isDimmed"], 1],
+                  0.08,
                   ["==", ["get", "isSelected"], 1],
                   0.78,
                   ["==", ["get", "isHovered"], 1],
@@ -248,13 +339,60 @@ export function CityMap({
         });
       }
 
+      if (!map.getLayer(RADIUS_FILL_LAYER)) {
+        map.addLayer({
+          id: RADIUS_FILL_LAYER,
+          type: "fill",
+          source: RADIUS_SOURCE,
+          paint: {
+            "fill-color": "#2F5D50",
+            "fill-opacity": 0.16,
+          },
+        });
+      }
+
+      if (!map.getLayer(RADIUS_LINE_LAYER)) {
+        map.addLayer({
+          id: RADIUS_LINE_LAYER,
+          type: "line",
+          source: RADIUS_SOURCE,
+          paint: {
+            "line-color": "#2F5D50",
+            "line-width": 2,
+            "line-dasharray": [3, 2],
+          },
+        });
+      }
+
+      if (!map.getLayer(LISTINGS_LAYER)) {
+        map.addLayer({
+          id: LISTINGS_LAYER,
+          type: "circle",
+          source: LISTINGS_SOURCE,
+          paint: {
+            "circle-radius": 6.5,
+            "circle-color": [
+              "match",
+              ["get", "verdict"],
+              "below_market",
+              "#2F5D50",
+              "above_market",
+              "#B5725C",
+              "#526470",
+            ],
+            "circle-stroke-width": 2,
+            "circle-stroke-color": "#FFFFFF",
+          },
+        });
+      }
+
       setMapReady(true);
     };
 
     map.on("style.load", syncLayers);
 
     map.on("mousemove", FILL_LAYER, (e) => {
-      map.getCanvas().style.cursor = "pointer";
+      map.getCanvas().style.cursor = radiusModeRef.current ? "crosshair" : "pointer";
       const feat = e.features?.[0];
       if (!feat?.properties) return;
       const id = String(feat.properties.id ?? "");
@@ -273,9 +411,13 @@ export function CityMap({
       setTooltip(null);
     });
 
-    map.on("click", FILL_LAYER, (e) => {
-      const feat = e.features?.[0];
-      const id = feat?.properties?.id;
+    map.on("click", (e) => {
+      if (radiusModeRef.current) {
+        onRadiusClickRef.current(e.lngLat.lat, e.lngLat.lng);
+        return;
+      }
+      const feats = map.queryRenderedFeatures(e.point, { layers: [FILL_LAYER] });
+      const id = feats[0]?.properties?.id;
       if (typeof id === "string") {
         onSelectRef.current(id);
       }
@@ -310,6 +452,20 @@ export function CityMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
+    const src = map.getSource(LISTINGS_SOURCE) as maplibregl.GeoJSONSource | undefined;
+    if (src) src.setData(listingsGeojson);
+  }, [listingsGeojson, mapReady]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const src = map.getSource(RADIUS_SOURCE) as maplibregl.GeoJSONSource | undefined;
+    if (src) src.setData(radiusGeojson);
+  }, [radiusGeojson, mapReady]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
     const gridSrc = map.getSource(RENT_GRID_SOURCE) as maplibregl.GeoJSONSource | undefined;
     if (gridSrc && rentGrid) {
       gridSrc.setData(rentGrid);
@@ -329,6 +485,8 @@ export function CityMap({
           ? 0.08
           : [
               "case",
+              ["==", ["get", "isDimmed"], 1],
+              0.08,
               ["==", ["get", "isSelected"], 1],
               0.78,
               ["==", ["get", "isHovered"], 1],
@@ -355,7 +513,7 @@ export function CityMap({
   return (
     <div className="relative h-full w-full">
       <div ref={containerRef} className="h-full w-full" />
-      {tooltip && (
+      {tooltip && !radiusMode && (
         <div
           className="glass-panel pointer-events-none absolute z-20 rounded-xl px-3 py-2 text-xs transition-opacity"
           style={{

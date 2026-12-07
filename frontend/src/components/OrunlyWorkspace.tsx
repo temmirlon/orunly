@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ChevronDown,
   ChevronUp,
+  CircleDot,
   Compass,
   FileSearch,
+  Filter,
   Grid2x2,
   Info,
   Moon,
@@ -18,14 +20,25 @@ import {
 } from "lucide-react";
 import {
   fetchCities,
+  fetchRadiusAnalysis,
   fetchRegions,
   fetchRentGrid,
+  fetchSavedListings,
+  filterRegions,
   scoreWithCustomWeights,
   searchAddress,
 } from "@/lib/api";
 import { formatNumber, pickI18n, t } from "@/lib/i18n";
 import { getRamp } from "@/lib/palette";
-import type { CityPack, GeocodeHit, Locale, RegionFeature, ThemeMode } from "@/lib/types";
+import type {
+  CityPack,
+  GeocodeHit,
+  Locale,
+  RadiusAnalysis,
+  RegionFeature,
+  SavedListing,
+  ThemeMode,
+} from "@/lib/types";
 import { AdvisorDrawer } from "./AdvisorDrawer";
 import { CityMap } from "./CityMap";
 import { CompareModal } from "./CompareModal";
@@ -41,12 +54,27 @@ export function OrunlyWorkspace() {
 
   const [city, setCity] = useState<CityPack | null>(null);
   const [regions, setRegions] = useState<RegionFeature[]>([]);
+  const [filteredIds, setFilteredIds] = useState<Set<string> | null>(null);
   const [rentGrid, setRentGrid] = useState<GeoJSON.FeatureCollection | null>(null);
   const [showRentGrid, setShowRentGrid] = useState(false);
+
+  const [savedListings, setSavedListings] = useState<SavedListing[]>([]);
+  const [districtAsking, setDistrictAsking] = useState<
+    Record<string, { avg_asking_eur_sqm: number; count: number }>
+  >({});
+
+  const [radiusMode, setRadiusMode] = useState(false);
+  const [radiusResult, setRadiusResult] = useState<RadiusAnalysis | null>(null);
 
   const [profileId, setProfileId] = useState<string>("balanced");
   const [weightsOpen, setWeightsOpen] = useState(false);
   const [customWeights, setCustomWeights] = useState<Record<string, number> | null>(null);
+
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [maxRent, setMaxRent] = useState<string>("");
+  const [minGreen, setMinGreen] = useState<string>("");
+  const [anchorId, setAnchorId] = useState<string>("tum");
+  const [maxTravel, setMaxTravel] = useState<string>("");
 
   const [activeLayer, setActiveLayer] = useState<string>("rent_net_cold_eur_sqm");
   const [selectedRegionId, setSelectedRegionId] = useState<string | null>(null);
@@ -66,6 +94,16 @@ export function OrunlyWorkspace() {
     document.documentElement.classList.toggle("dark", theme === "dark");
   }, [theme]);
 
+  const refreshListings = useCallback(async () => {
+    try {
+      const data = await fetchSavedListings();
+      setSavedListings(data.listings);
+      setDistrictAsking(data.district_summary);
+    } catch {
+      // Non-fatal
+    }
+  }, []);
+
   useEffect(() => {
     let active = true;
     fetchCities()
@@ -78,12 +116,12 @@ export function OrunlyWorkspace() {
         setError(err instanceof Error ? err.message : "Failed to load");
         setLoading(false);
       });
+    void refreshListings();
     return () => {
       active = false;
     };
-  }, []);
+  }, [refreshListings]);
 
-  // Load regions on city/profile/customWeights change
   useEffect(() => {
     if (!city) return;
     let active = true;
@@ -108,7 +146,37 @@ export function OrunlyWorkspace() {
     };
   }, [city, profileId, customWeights]);
 
-  // Lazy-load 100m Zensus rent grid only when toggled on
+  // Reverse Search filter effect (F-14)
+  useEffect(() => {
+    if (!city) return;
+    const hasFilter = Boolean(maxRent.trim() || minGreen.trim() || maxTravel.trim());
+    if (!hasFilter) {
+      setFilteredIds(null);
+      return;
+    }
+    let active = true;
+    filterRegions({
+      city_id: city.city_id,
+      profile_id: profileId,
+      max_rent_eur_sqm: maxRent.trim() ? parseFloat(maxRent) : null,
+      min_green_space_pct: minGreen.trim() ? parseFloat(minGreen) : null,
+      anchor_id: maxTravel.trim() ? anchorId : null,
+      max_travel_minutes: maxTravel.trim() ? parseInt(maxTravel, 10) : null,
+    })
+      .then((res) => {
+        if (!active) return;
+        setFilteredIds(new Set(res.regions.map((r) => r.id)));
+      })
+      .catch(() => {
+        if (!active) return;
+        setFilteredIds(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [city, profileId, maxRent, minGreen, anchorId, maxTravel]);
+
+  // Lazy-load 100m Zensus rent grid
   useEffect(() => {
     if (!city || !showRentGrid || rentGrid) return;
     fetchRentGrid(city.city_id)
@@ -136,10 +204,10 @@ export function OrunlyWorkspace() {
     return city.metrics.find((m) => m.key === activeLayer) ?? null;
   }, [city, activeLayer]);
 
-  const sortedRegions = useMemo(
-    () => [...regions].sort((a, b) => b.score.total_score - a.score.total_score),
-    [regions]
-  );
+  const sortedRegions = useMemo(() => {
+    const base = filteredIds ? regions.filter((r) => filteredIds.has(r.id)) : regions;
+    return [...base].sort((a, b) => b.score.total_score - a.score.total_score);
+  }, [regions, filteredIds]);
 
   const selectedRegion = useMemo(
     () => regions.find((r) => r.id === selectedRegionId) ?? null,
@@ -151,7 +219,7 @@ export function OrunlyWorkspace() {
     [regions, compareIds]
   );
 
-  const filteredRegions = useMemo(() => {
+  const filteredSearchRegions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return [];
     return regions
@@ -189,6 +257,16 @@ export function OrunlyWorkspace() {
     setSearchOpen(false);
   };
 
+  const handleRadiusClick = async (lat: number, lon: number) => {
+    if (!city) return;
+    try {
+      const res = await fetchRadiusAnalysis(lat, lon, 1000, city.city_id);
+      setRadiusResult(res);
+    } catch {
+      // Ignore
+    }
+  };
+
   const ramp = getRamp(showRentGrid ? "rent_net_cold_eur_sqm" : activeLayer, theme === "dark");
 
   if (loading && !city) {
@@ -212,7 +290,6 @@ export function OrunlyWorkspace() {
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg-canvas)] text-[var(--ink)]">
       {/* Clean Minimal Top Header */}
       <header className="z-30 flex h-14 shrink-0 items-center justify-between gap-4 border-b border-[var(--border)] bg-[var(--surface-solid)] px-4">
-        {/* Brand + Search */}
         <div className="flex min-w-0 items-center gap-3">
           <div className="flex items-center gap-2">
             <span className="text-base font-semibold tracking-tight text-[var(--ink)]">orunly</span>
@@ -246,14 +323,14 @@ export function OrunlyWorkspace() {
               )}
             </div>
 
-            {searchOpen && (filteredRegions.length > 0 || addressHits.length > 0) && (
+            {searchOpen && (filteredSearchRegions.length > 0 || addressHits.length > 0) && (
               <div className="glass-panel absolute left-0 right-0 top-10 z-40 overflow-hidden rounded-xl py-1">
-                {filteredRegions.length > 0 && (
+                {filteredSearchRegions.length > 0 && (
                   <>
                     <div className="px-3.5 pt-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
                       {t(locale, "districtsLabel")}
                     </div>
-                    {filteredRegions.map((r) => (
+                    {filteredSearchRegions.map((r) => (
                       <button
                         key={r.id}
                         type="button"
@@ -336,6 +413,11 @@ export function OrunlyWorkspace() {
           >
             <FileSearch className="h-3.5 w-3.5" />
             {t(locale, "listingTitle")}
+            {savedListings.length > 0 && (
+              <span className="rounded bg-[var(--accent-soft)] px-1.5 text-[10px] font-semibold text-[var(--accent)]">
+                {savedListings.length}
+              </span>
+            )}
           </button>
         </nav>
 
@@ -389,30 +471,42 @@ export function OrunlyWorkspace() {
                 sources={city.sources}
                 locale={locale}
                 isCompared={compareIds.includes(selectedRegion.id)}
+                liveAskingSummary={districtAsking[selectedRegion.id] ?? null}
                 onToggleCompare={toggleCompare}
                 onBack={() => setSelectedRegionId(null)}
               />
             ) : (
               <div className="flex h-full flex-col">
-                {/* Priority Profile & Custom Weights Header */}
+                {/* Priority Profile + Custom Weights + Reverse Search Filters */}
                 <div className="space-y-3 border-b border-[var(--border)] px-5 py-4">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
                       {t(locale, "priorityProfile")}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => setWeightsOpen((v) => !v)}
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent)] hover:underline"
-                    >
-                      <SlidersHorizontal className="h-3 w-3" />
-                      {t(locale, "customWeights")}
-                      {weightsOpen ? (
-                        <ChevronUp className="h-3 w-3" />
-                      ) : (
-                        <ChevronDown className="h-3 w-3" />
-                      )}
-                    </button>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setFiltersOpen((v) => !v)}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent)] hover:underline"
+                      >
+                        <Filter className="h-3 w-3" />
+                        {t(locale, "filtersLabel")}
+                        {filteredIds !== null && ` (${filteredIds.size})`}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setWeightsOpen((v) => !v)}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent)] hover:underline"
+                      >
+                        <SlidersHorizontal className="h-3 w-3" />
+                        {t(locale, "customWeights")}
+                        {weightsOpen ? (
+                          <ChevronUp className="h-3 w-3" />
+                        ) : (
+                          <ChevronDown className="h-3 w-3" />
+                        )}
+                      </button>
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-2 gap-1.5">
@@ -438,9 +532,84 @@ export function OrunlyWorkspace() {
                     })}
                   </div>
 
+                  {/* Reverse Search Filter Panel (F-14) */}
+                  {filtersOpen && (
+                    <div className="space-y-2.5 rounded-xl bg-[var(--surface-subtle)] p-3.5 text-xs">
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="space-y-1">
+                          <span className="text-[10px] text-[var(--ink-muted)]">
+                            {t(locale, "filterMaxRent")}
+                          </span>
+                          <input
+                            type="number"
+                            step="0.5"
+                            value={maxRent}
+                            onChange={(e) => setMaxRent(e.target.value)}
+                            placeholder="e.g. 14.5"
+                            className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface-solid)] px-2.5 py-1.5 text-xs focus:border-[var(--accent)] focus:outline-none"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-[10px] text-[var(--ink-muted)]">
+                            {t(locale, "filterMinGreen")}
+                          </span>
+                          <input
+                            type="number"
+                            step="1"
+                            value={minGreen}
+                            onChange={(e) => setMinGreen(e.target.value)}
+                            placeholder="e.g. 20"
+                            className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface-solid)] px-2.5 py-1.5 text-xs focus:border-[var(--accent)] focus:outline-none"
+                          />
+                        </label>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="space-y-1">
+                          <span className="text-[10px] text-[var(--ink-muted)]">Destination</span>
+                          <select
+                            value={anchorId}
+                            onChange={(e) => setAnchorId(e.target.value)}
+                            className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface-solid)] px-2 py-1.5 text-xs focus:border-[var(--accent)] focus:outline-none"
+                          >
+                            <option value="tum">TUM</option>
+                            <option value="lmu">LMU</option>
+                            <option value="marienplatz">Marienplatz</option>
+                            <option value="hbf">München Hbf</option>
+                          </select>
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-[10px] text-[var(--ink-muted)]">
+                            {t(locale, "filterMaxTime")}
+                          </span>
+                          <input
+                            type="number"
+                            step="5"
+                            value={maxTravel}
+                            onChange={(e) => setMaxTravel(e.target.value)}
+                            placeholder="e.g. 25"
+                            className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface-solid)] px-2.5 py-1.5 text-xs focus:border-[var(--accent)] focus:outline-none"
+                          />
+                        </label>
+                      </div>
+                      {filteredIds !== null && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMaxRent("");
+                            setMinGreen("");
+                            setMaxTravel("");
+                          }}
+                          className="text-[11px] font-medium text-[var(--ink-muted)] hover:text-[var(--ink)]"
+                        >
+                          {t(locale, "filterReset")}
+                        </button>
+                      )}
+                    </div>
+                  )}
+
                   {weightsOpen && (
                     <div className="space-y-2.5 rounded-xl bg-[var(--surface-subtle)] p-3.5">
-                      {city.metrics.map((m) => {
+                      {city.metrics.slice(0, 6).map((m) => {
                         const val = activeWeights[m.key] ?? 1.0;
                         return (
                           <div key={m.key} className="space-y-1">
@@ -480,7 +649,7 @@ export function OrunlyWorkspace() {
                   )}
                 </div>
 
-                {/* Ranked District Cards (hover-synced with Map) */}
+                {/* Ranked District Cards */}
                 <div className="flex items-center justify-between px-5 pt-3 pb-2 text-[11px] text-[var(--ink-muted)]">
                   <span>{t(locale, "sortedByScore")}</span>
                   <span className="tabular-nums">
@@ -494,6 +663,7 @@ export function OrunlyWorkspace() {
                     const transit = r.metrics.transit_score?.value;
                     const green = r.metrics.green_space_pct?.value;
                     const isHovered = hoveredRegionId === r.id;
+                    const liveStats = districtAsking[r.id];
 
                     return (
                       <button
@@ -522,7 +692,7 @@ export function OrunlyWorkspace() {
                           </span>
                         </div>
 
-                        <div className="mt-2 flex items-center gap-4 pl-7 text-[11px] tabular-nums text-[var(--ink-muted)]">
+                        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 pl-7 text-[11px] tabular-nums text-[var(--ink-muted)]">
                           {rent !== undefined && (
                             <span>{formatNumber(rent, locale, 2)} €/m²</span>
                           )}
@@ -531,6 +701,12 @@ export function OrunlyWorkspace() {
                           )}
                           {green !== undefined && (
                             <span>Green {formatNumber(green, locale, 1)}%</span>
+                          )}
+                          {liveStats && (
+                            <span className="font-medium text-[var(--accent)]">
+                              ★ {formatNumber(liveStats.avg_asking_eur_sqm, locale, 1)} € (
+                              {liveStats.count})
+                            </span>
                           )}
                         </div>
                       </button>
@@ -547,8 +723,9 @@ export function OrunlyWorkspace() {
           {activeTab === "listing" && (
             <ListingModal
               cityId={city.city_id}
-              profileId={profileId}
               locale={locale}
+              savedListings={savedListings}
+              onRefreshListings={refreshListings}
               onSelectRegion={handleSelectRegion}
             />
           )}
@@ -561,8 +738,12 @@ export function OrunlyWorkspace() {
             centerLon={city.center_lon}
             defaultZoom={city.default_zoom}
             regions={regions}
+            filteredIds={filteredIds}
             rentGrid={rentGrid}
             showRentGrid={showRentGrid}
+            savedListings={savedListings}
+            radiusMode={radiusMode}
+            radiusResult={radiusResult}
             activeLayer={activeLayer}
             activeMetricDef={activeMetricDef}
             selectedRegionId={selectedRegionId}
@@ -572,6 +753,7 @@ export function OrunlyWorkspace() {
             locale={locale}
             onSelectRegion={handleSelectRegion}
             onHoverRegion={setHoveredRegionId}
+            onRadiusClick={(lat, lon) => void handleRadiusClick(lat, lon)}
           />
 
           {/* Top-left subtle layer pills over map */}
@@ -590,7 +772,7 @@ export function OrunlyWorkspace() {
             >
               {t(locale, "overallScore")}
             </button>
-            {city.metrics.map((m) => (
+            {city.metrics.slice(0, 6).map((m) => (
               <button
                 key={m.key}
                 type="button"
@@ -622,7 +804,94 @@ export function OrunlyWorkspace() {
               <Grid2x2 className="h-3 w-3" />
               {t(locale, "grid100m")}
             </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setRadiusMode((v) => {
+                  if (v) setRadiusResult(null);
+                  return !v;
+                });
+              }}
+              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
+                radiusMode
+                  ? "bg-[var(--accent)] text-white"
+                  : "text-[var(--ink)] hover:bg-[var(--surface-subtle)]"
+              }`}
+            >
+              <CircleDot className="h-3 w-3" />
+              {t(locale, "radiusMode")}
+            </button>
           </div>
+
+          {/* Radius Analysis Result Card (F-03) */}
+          {radiusMode && (
+            <div className="glass-panel absolute right-4 top-20 z-20 w-72 rounded-2xl p-4 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-[var(--ink)]">
+                  {t(locale, "radiusTitle")}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRadiusMode(false);
+                    setRadiusResult(null);
+                  }}
+                  className="rounded p-0.5 text-[var(--ink-muted)] hover:text-[var(--ink)]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              {!radiusResult ? (
+                <p className="mt-2 text-[11px] text-[var(--ink-muted)]">
+                  {t(locale, "radiusHint")}
+                </p>
+              ) : (
+                <div className="mt-3 space-y-3">
+                  <div className="text-[11px] font-medium text-[var(--accent)]">
+                    {radiusResult.matched_region_name ?? "Munich"} · {radiusResult.zensus_cells}{" "}
+                    cells (100m)
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="rounded-lg bg-[var(--surface-subtle)] p-2">
+                      <div className="text-[10px] text-[var(--ink-muted)]">
+                        {t(locale, "zensus2022Avg")}
+                      </div>
+                      <div className="mt-0.5 font-semibold tabular-nums text-[var(--ink)]">
+                        {radiusResult.avg_rent_2022_eur_sqm !== null
+                          ? `${formatNumber(radiusResult.avg_rent_2022_eur_sqm, locale, 2)} €`
+                          : "—"}
+                      </div>
+                    </div>
+                    <div className="rounded-lg bg-[var(--surface-subtle)] p-2">
+                      <div className="text-[10px] text-[var(--ink-muted)]">
+                        {t(locale, "indexed2026Est")}
+                      </div>
+                      <div className="mt-0.5 font-semibold tabular-nums text-[var(--accent)]">
+                        {radiusResult.indexed_rent_2026_est_eur_sqm !== null
+                          ? `${formatNumber(radiusResult.indexed_rent_2026_est_eur_sqm, locale, 2)} €`
+                          : "—"}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                      {t(locale, "travelTimes")}
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5 text-[11px] tabular-nums">
+                      <span>Marienplatz: ~{radiusResult.travel_minutes.marienplatz} min</span>
+                      <span>Hbf: ~{radiusResult.travel_minutes.hbf} min</span>
+                      <span>TUM: ~{radiusResult.travel_minutes.tum} min</span>
+                      <span>LMU: ~{radiusResult.travel_minutes.lmu} min</span>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Bottom-left compact legend */}
           <div className="glass-panel absolute bottom-4 left-4 z-10 w-56 rounded-xl px-3.5 py-2.5">

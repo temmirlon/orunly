@@ -118,3 +118,51 @@ export interface ListingAnalyzeResponse {
   pros: string[];
   cons: string[];
 }
+
+export interface RadiusAnalysis {
+  lat: number;
+  lon: number;
+  radius_m: number;
+  matched_region_id: string | null;
+  matched_region_name: string | null;
+  zensus_cells: number;
+  total_units: number;
+  avg_rent_2022_eur_sqm: number | null;
+  indexed_rent_2026_est_eur_sqm: number | null;
+  min_rent_2022_eur_sqm: number | null;
+  max_rent_2022_eur_sqm: number | null;
+  travel_minutes: Record<string, number>;
+}
+
+export interface SavedListing {
+  id: string;
+  title: string;
+  url: string | null;
+  portal: string | null;
+  rent_eur: number | null;
+  area_sqm: number | null;
+  rooms: number | null;
+  postal_code: string | null;
+  price_per_sqm: number | null;
+  matched_region_id: string | null;
+  matched_region_name: string | null;
+  district_avg_rent_eur_sqm: number | null;
+  delta_pct: number | null;
+  verdict: string;
+  lat: number | null;
+  lon: number | null;
+  source_channel: string;
+  created_at: string;
+}
+
+export interface SavedListingsCollection {
+  listings: SavedListing[];
+  district_summary: Record<string, { avg_asking_eur_sqm: number; count: number }>;
+}
+
+export interface ImapSyncResponse {
+  configured: boolean;
+  imported: number;
+  skipped_duplicates: number;
+  message: string;
+}

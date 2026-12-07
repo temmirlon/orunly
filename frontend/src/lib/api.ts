@@ -2,9 +2,13 @@ import type {
   AdvisorChatResponse,
   CityPack,
   GeocodeHit,
+  ImapSyncResponse,
   ListingAnalyzeResponse,
   Locale,
+  RadiusAnalysis,
   RegionsCollection,
+  SavedListing,
+  SavedListingsCollection,
 } from "./types";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
@@ -84,4 +88,59 @@ export async function analyzeListing(
       city_id: cityId,
     }),
   });
+}
+
+export async function filterRegions(payload: {
+  city_id: string;
+  profile_id: string;
+  max_rent_eur_sqm?: number | null;
+  min_green_space_pct?: number | null;
+  anchor_id?: string | null;
+  max_travel_minutes?: number | null;
+}): Promise<RegionsCollection> {
+  return fetchJson<RegionsCollection>("/api/v1/regions/filter", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchRadiusAnalysis(
+  lat: number,
+  lon: number,
+  radiusM: number,
+  cityId: string
+): Promise<RadiusAnalysis> {
+  const params = new URLSearchParams({
+    lat: String(lat),
+    lon: String(lon),
+    radius_m: String(radiusM),
+    city_id: cityId,
+  });
+  return fetchJson<RadiusAnalysis>(`/api/v1/geo/radius?${params.toString()}`);
+}
+
+export async function fetchSavedListings(): Promise<SavedListingsCollection> {
+  return fetchJson<SavedListingsCollection>("/api/v1/listings");
+}
+
+export async function saveListing(payload: {
+  text: string;
+  title?: string | null;
+  url?: string | null;
+  city_id: string;
+}): Promise<SavedListing> {
+  return fetchJson<SavedListing>("/api/v1/listings", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteSavedListing(id: string): Promise<void> {
+  await fetchJson(`/api/v1/listings/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+export async function syncImapListings(): Promise<ImapSyncResponse> {
+  return fetchJson<ImapSyncResponse>("/api/v1/listings/sync-imap", { method: "POST" });
 }
