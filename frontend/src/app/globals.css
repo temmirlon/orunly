@@ -1,0 +1,60 @@
+@import "tailwindcss";
+@import "maplibre-gl/dist/maplibre-gl.css";
+
+:root {
+  --bg-canvas: #f6f5f2;
+  --surface: rgba(252, 251, 249, 0.88);
+  --surface-solid: #fcfbf9;
+  --surface-subtle: #f1efe9;
+  --border: rgba(28, 29, 31, 0.1);
+  --border-strong: rgba(28, 29, 31, 0.2);
+  --ink: #1c1d1f;
+  --ink-muted: #656a71;
+  --accent: #2f5d50;
+  --accent-soft: rgba(47, 93, 80, 0.11);
+  --warn: #a66248;
+  --warn-soft: rgba(166, 98, 72, 0.12);
+}
+
+.dark {
+  --bg-canvas: #121417;
+  --surface: rgba(22, 24, 28, 0.88);
+  --surface-solid: #16181c;
+  --surface-subtle: #1e2126;
+  --border: rgba(242, 241, 238, 0.11);
+  --border-strong: rgba(242, 241, 238, 0.22);
+  --ink: #f1f0ec;
+  --ink-muted: #989da5;
+  --accent: #74ae99;
+  --accent-soft: rgba(116, 174, 153, 0.15);
+  --warn: #d49074;
+  --warn-soft: rgba(212, 144, 116, 0.15);
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--bg-canvas);
+  color: var(--ink);
+  font-family: var(--font-open-sans), system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.glass-panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.08);
+}
+
+.dark .glass-panel {
+  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.42);
+}
+
+.maplibregl-ctrl-attrib {
+  font-size: 10px !important;
+  opacity: 0.75;
+}
