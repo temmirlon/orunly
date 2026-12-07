@@ -24,6 +24,7 @@ from orunly.domain.models import (
     Source,
 )
 from orunly.ingestion.munich_districts import DISTRICTS_FILENAME
+from orunly.ingestion.store import load_ingested_metrics
 from orunly.packs.munich import MUNICH_PACK
 
 logger = logging.getLogger(__name__)
@@ -124,6 +125,7 @@ class LocalMunichRepository:
 
     def _load(self) -> None:
         geometries = self._load_geojson_geometries()
+        ingested = load_ingested_metrics(self._data_dir)
         for (
             sb_num,
             name,
@@ -217,8 +219,28 @@ class LocalMunichRepository:
                     data_kind="statistics",
                 ),
             ]
-            self._metrics_by_region[region_id] = mvs
-            self._all_metrics.extend(mvs)
+            overridden: list[MetricValue] = []
+            region_overrides = ingested.get(region_id, {})
+            for mv in mvs:
+                override = region_overrides.get(mv.metric_key)
+                if override is not None:
+                    fetched = datetime.fromisoformat(str(override["fetched_at"]))
+                    overridden.append(
+                        MetricValue(
+                            region_id=region_id,
+                            metric_key=mv.metric_key,
+                            value=float(override["value"]),
+                            period=str(override["period"]),
+                            source_id=str(override["source_id"]),
+                            fetched_at=fetched,
+                            confidence=ConfidenceLevel(str(override["confidence"])),
+                            data_kind=str(override["data_kind"]),
+                        )
+                    )
+                else:
+                    overridden.append(mv)
+            self._metrics_by_region[region_id] = overridden
+            self._all_metrics.extend(overridden)
 
     def list_regions(self, city_id: str) -> Sequence[Region]:
         if city_id != MUNICH_CITY_ID:

@@ -104,13 +104,13 @@ MUNICH_METRICS: tuple[MetricDef, ...] = (
     MetricDef(
         key="schools_per_10k",
         category=MetricCategory.EDUCATION,
-        unit="/ 10k",
+        unit="%",
         higher_is_better=True,
         decimals=1,
-        label_i18n={"en": "Schools & Kita Density", "de": "Schul- & Kita-Dichte"},
+        label_i18n={"en": "Childcare Supply Share", "de": "Kita-Versorgungsanteil"},
         description_i18n={
-            "en": "Educational facilities and daycares per 10,000 residents.",
-            "de": "Schulen und Kitas pro 10.000 Einwohner.",
+            "en": "District share of Munich's official childcare capacity (Indikatorenatlas).",
+            "de": "Bezirksanteil am offiziellen Münchner Betreuungsangebot (Indikatorenatlas).",
         },
     ),
     MetricDef(

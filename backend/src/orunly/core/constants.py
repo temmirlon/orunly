@@ -38,3 +38,12 @@ MUNICH_WFS_DISTRICTS_URL: Final = (
     "&typeName=gsm_wfs:vablock_stadtbezirk"
     "&outputFormat=application/json&srsName=EPSG:4326"
 )
+MUNICH_CKAN_API_URL: Final = "https://opendata.muenchen.de/api/3/action/package_show"
+MUNICH_INDIKATOR_FLAECHEN_PKG: Final = "indikatorenatlas-flaechen-flaechennutzung"
+MUNICH_INDIKATOR_KITA_PKG: Final = "indikatorenatlas-kinderbetreuung-betreuungsangebot-83r65mct"
+MUNICH_INDIKATOR_DENSITY_PKG: Final = "indikatorenatlas-bevoelkerung-bevoelkerungsdichte-83r65mct"
+MVV_GTFS_URL: Final = (
+    "https://www.mvv-muenchen.de/fileadmin/mediapool/developer/opendata/gesamt_gtfs.zip"
+)
+NOMINATIM_SEARCH_URL: Final = "https://nominatim.openstreetmap.org/search"
+NOMINATIM_MUNICH_VIEWBOX: Final = "11.36,48.25,11.73,48.06"
