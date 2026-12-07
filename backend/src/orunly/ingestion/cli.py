@@ -17,6 +17,7 @@ from orunly.domain.ports import DataSource
 from orunly.ingestion.munich_districts import MunichDistrictsSource
 from orunly.ingestion.munich_indikatorenatlas import MunichIndikatorenatlasSource
 from orunly.ingestion.mvv_gtfs import MvvGtfsSource
+from orunly.ingestion.osm_amenities import OsmAmenitiesSource
 from orunly.ingestion.zensus2022 import Zensus2022Source
 
 logger = logging.getLogger(__name__)
@@ -31,6 +32,7 @@ async def run_sources(selected: Sequence[str]) -> int:
         "indikatorenatlas": MunichIndikatorenatlasSource(settings.data_dir),
         "mvv": MvvGtfsSource(settings.data_dir),
         "zensus": Zensus2022Source(settings.data_dir),
+        "osm": OsmAmenitiesSource(settings.data_dir),
     }
 
     names = list(registry.keys()) if "all" in selected else list(selected)

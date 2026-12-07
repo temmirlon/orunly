@@ -4,6 +4,7 @@ from pathlib import Path
 
 from orunly.ingestion.munich_indikatorenatlas import parse_indikator_csv
 from orunly.ingestion.mvv_gtfs import compute_transit_scores_from_stops
+from orunly.ingestion.osm_amenities import compute_amenity_scores
 from orunly.ingestion.store import load_ingested_metrics, upsert_ingested_metrics
 from orunly.ingestion.zensus2022 import aggregate_zensus_area_100m, aggregate_zensus_rent_100m
 
@@ -97,3 +98,28 @@ def test_zensus2022_100m_aggregation() -> None:
     )
     area_avgs = aggregate_zensus_area_100m(area_csv, geometries)
     assert area_avgs["01"] == 70.0
+
+
+def test_compute_amenity_scores() -> None:
+    geometries = {
+        "01": {
+            "type": "Polygon",
+            "coordinates": [
+                [[11.56, 48.13], [11.59, 48.13], [11.59, 48.15], [11.56, 48.15], [11.56, 48.13]]
+            ],
+        },
+        "22": {
+            "type": "Polygon",
+            "coordinates": [
+                [[11.40, 48.14], [11.43, 48.14], [11.43, 48.16], [11.40, 48.16], [11.40, 48.14]]
+            ],
+        },
+    }
+    elements = [
+        {"lat": 48.137, "lon": 11.575},
+        {"lat": 48.140, "lon": 11.576},
+        {"lat": 48.142, "lon": 11.578},
+        {"lat": 48.150, "lon": 11.415},
+    ]
+    scores = compute_amenity_scores(elements, geometries)
+    assert scores["01"] > scores["22"]
