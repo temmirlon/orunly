@@ -35,6 +35,11 @@ class Settings(BaseSettings):
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "llama3.2"
 
+    imap_host: str = ""
+    imap_user: str = ""
+    imap_password: str = ""
+    imap_folder: str = "INBOX"
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:

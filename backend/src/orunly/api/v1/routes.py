@@ -13,8 +13,10 @@ from orunly.api.v1.schemas import (
     CityPackOut,
     CompareRequest,
     CustomScoreRequest,
+    DistrictAskingSummaryOut,
     GeocodeHitOut,
     HealthResponse,
+    ImapSyncResponse,
     ListingAnalyzeRequest,
     ListingAnalyzeResponse,
     MetricDefOut,
@@ -26,9 +28,13 @@ from orunly.api.v1.schemas import (
     RegionsCollectionOut,
     RegionScoreOut,
     ReverseFilterRequest,
+    SavedListingOut,
+    SavedListingsCollectionOut,
+    SaveListingRequest,
     ScoreProfileOut,
     SourceOut,
 )
+from orunly.core.config import Settings
 from orunly.core.constants import (
     APP_VERSION,
     MAX_COMPARE_REGIONS,
@@ -41,7 +47,9 @@ from orunly.domain.ports import RegionRepository
 from orunly.geo.geocoder import Geocoder
 from orunly.geo.radius import MUNICH_ANCHORS, analyze_radius, estimate_transit_minutes
 from orunly.geo.spatial import find_region_for_point
+from orunly.ingestion.email_alerts import EmailAlertConfig, fetch_suchauftrag_emails
 from orunly.ingestion.listing_parser import analyze_listing
+from orunly.ingestion.listings_store import ListingsStore
 from orunly.ingestion.zensus2022 import RENT_GRID_FILENAME
 from orunly.packs.registry import get_city_pack, list_city_packs
 from orunly.scoring.engine import score_regions
@@ -69,10 +77,16 @@ def get_data_dir() -> Path:
     raise RuntimeError("Data dir dependency not configured")
 
 
+def get_app_settings() -> Settings:
+    """Overridden by the application factory."""
+    raise RuntimeError("Settings dependency not configured")
+
+
 RepoDep = Annotated[RegionRepository, Depends(get_repository)]
 GeocoderDep = Annotated[Geocoder, Depends(get_geocoder)]
 AdvisorDep = Annotated[LocationAdvisor, Depends(get_advisor)]
 DataDirDep = Annotated[Path, Depends(get_data_dir)]
+SettingsDep = Annotated[Settings, Depends(get_app_settings)]
 
 
 def _to_region_out(
@@ -514,3 +528,98 @@ def get_rent_grid_layer(
     if not path.is_file():
         return {"type": "FeatureCollection", "features": []}
     return cast(dict[str, Any], json.loads(path.read_text(encoding="utf-8")))
+
+
+@router.get("/listings", response_model=SavedListingsCollectionOut)
+def list_saved_listings(data_dir: DataDirDep) -> SavedListingsCollectionOut:
+    store = ListingsStore(data_dir)
+    items = [SavedListingOut(**item) for item in store.list_all()]
+    summary = {
+        rid: DistrictAskingSummaryOut(
+            avg_asking_eur_sqm=float(stats["avg_asking_eur_sqm"]),
+            count=int(stats["count"]),
+        )
+        for rid, stats in store.district_asking_summary().items()
+    }
+    return SavedListingsCollectionOut(listings=items, district_summary=summary)
+
+
+@router.post("/listings", response_model=SavedListingOut, status_code=201)
+def create_saved_listing(
+    body: SaveListingRequest,
+    repo: RepoDep,
+    data_dir: DataDirDep,
+) -> SavedListingOut:
+    store = ListingsStore(data_dir)
+    record, _created = store.add_listing(
+        text=body.text,
+        repo=repo,
+        title=body.title,
+        url=body.url,
+        rent_eur=body.rent_eur,
+        area_sqm=body.area_sqm,
+        region_id=body.region_id,
+        source_channel="manual",
+        city_id=body.city_id,
+    )
+    return SavedListingOut(**record)
+
+
+@router.delete("/listings/{listing_id}")
+def delete_saved_listing(listing_id: str, data_dir: DataDirDep) -> dict[str, bool]:
+    store = ListingsStore(data_dir)
+    return {"deleted": store.delete_listing(listing_id)}
+
+
+@router.post("/listings/sync-imap", response_model=ImapSyncResponse)
+def sync_imap_listings(
+    repo: RepoDep,
+    data_dir: DataDirDep,
+    settings: SettingsDep,
+) -> ImapSyncResponse:
+    if not (settings.imap_host and settings.imap_user and settings.imap_password):
+        return ImapSyncResponse(
+            configured=False,
+            imported=0,
+            skipped_duplicates=0,
+            message=(
+                "Configure ORUNLY_IMAP_HOST, ORUNLY_IMAP_USER, and ORUNLY_IMAP_PASSWORD in .env"
+            ),
+        )
+    alerts = fetch_suchauftrag_emails(
+        EmailAlertConfig(
+            host=settings.imap_host,
+            username=settings.imap_user,
+            password=settings.imap_password,
+            folder=settings.imap_folder,
+        )
+    )
+    store = ListingsStore(data_dir)
+    imported = 0
+    skipped = 0
+    for alert in alerts:
+        text = (
+            f"{alert.subject}\n"
+            f"Rent: {alert.parsed.rent_eur or ''} EUR, "
+            f"Area: {alert.parsed.area_sqm or ''} m², "
+            f"PLZ: {alert.parsed.postal_code or ''}"
+        )
+        _rec, created = store.add_listing(
+            text=text,
+            repo=repo,
+            title=alert.subject,
+            url=alert.url,
+            rent_eur=alert.parsed.rent_eur,
+            area_sqm=alert.parsed.area_sqm,
+            source_channel="imap_suchauftrag",
+        )
+        if created:
+            imported += 1
+        else:
+            skipped += 1
+    return ImapSyncResponse(
+        configured=True,
+        imported=imported,
+        skipped_duplicates=skipped,
+        message=f"Synced {imported} new listings ({skipped} duplicates skipped).",
+    )

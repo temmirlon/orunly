@@ -67,3 +67,39 @@ async def test_analyze_listing_endpoint(tmp_path: Path) -> None:
         assert body["portal"] == "Kleinanzeigen"
         assert body["verdict"] == "below_market"
         assert body["delta_pct"] < 0
+
+
+@pytest.mark.asyncio
+async def test_saved_listings_crud_summary_and_imap_unconfigured(tmp_path: Path) -> None:
+    settings = Settings(data_dir=tmp_path / "data", log_dir=tmp_path / "logs")
+    app = create_app(settings=settings)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        create = await client.post(
+            "/api/v1/listings",
+            json={
+                "title": "Maxvorstadt 2-Zi Altbau",
+                "text": "2 Zimmer, 60 m², Kaltmiete 1320 €, 80799 München",
+                "url": "https://www.immowelt.de/expose/abc123",
+            },
+        )
+        assert create.status_code == 201
+        listing = create.json()
+        assert listing["price_per_sqm"] == 22.0
+        assert listing["matched_region_id"] == "de-by-munich-sb03"
+        assert listing["lat"] is not None
+
+        listed = await client.get("/api/v1/listings")
+        assert listed.status_code == 200
+        lbody = listed.json()
+        assert len(lbody["listings"]) == 1
+        assert lbody["district_summary"]["de-by-munich-sb03"]["avg_asking_eur_sqm"] == 22.0
+
+        sync = await client.post("/api/v1/listings/sync-imap")
+        assert sync.status_code == 200
+        assert sync.json()["configured"] is False
+
+        deleted = await client.delete(f"/api/v1/listings/{listing['id']}")
+        assert deleted.status_code == 200
+        assert deleted.json()["deleted"] is True

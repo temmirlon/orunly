@@ -195,3 +195,51 @@ class ListingAnalyzeResponse(BaseModel):
     district_score: float | None
     pros: list[str]
     cons: list[str]
+
+
+class SaveListingRequest(BaseModel):
+    text: str = Field(..., min_length=5, max_length=8000)
+    title: str | None = None
+    url: str | None = None
+    rent_eur: float | None = None
+    area_sqm: float | None = None
+    region_id: str | None = None
+    city_id: str = "de-by-munich"
+
+
+class SavedListingOut(BaseModel):
+    id: str
+    title: str
+    url: str | None = None
+    portal: str | None = None
+    rent_eur: float | None = None
+    area_sqm: float | None = None
+    rooms: float | None = None
+    postal_code: str | None = None
+    price_per_sqm: float | None = None
+    matched_region_id: str | None = None
+    matched_region_name: str | None = None
+    district_avg_rent_eur_sqm: float | None = None
+    delta_pct: float | None = None
+    verdict: str
+    lat: float | None = None
+    lon: float | None = None
+    source_channel: str
+    created_at: str
+
+
+class DistrictAskingSummaryOut(BaseModel):
+    avg_asking_eur_sqm: float
+    count: int
+
+
+class SavedListingsCollectionOut(BaseModel):
+    listings: list[SavedListingOut]
+    district_summary: dict[str, DistrictAskingSummaryOut]
+
+
+class ImapSyncResponse(BaseModel):
+    configured: bool
+    imported: int
+    skipped_duplicates: int
+    message: str
