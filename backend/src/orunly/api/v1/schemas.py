@@ -142,3 +142,30 @@ class AdvisorChatResponse(BaseModel):
     tools_used: list[str]
     disclaimer: str
     degraded_reason: str | None = None
+
+
+class ListingAnalyzeRequest(BaseModel):
+    text: str = Field(..., min_length=5, max_length=8000)
+    url: str | None = None
+    rent_eur: float | None = None
+    area_sqm: float | None = None
+    region_id: str | None = None
+    city_id: str = "de-by-munich"
+    profile_id: str = "balanced"
+
+
+class ListingAnalyzeResponse(BaseModel):
+    rent_eur: float | None
+    area_sqm: float | None
+    rooms: float | None
+    postal_code: str | None
+    portal: str | None
+    price_per_sqm: float | None
+    matched_region_id: str | None
+    matched_region_name: str | None
+    district_avg_rent_eur_sqm: float | None
+    delta_pct: float | None
+    verdict: str
+    district_score: float | None
+    pros: list[str]
+    cons: list[str]

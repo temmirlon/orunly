@@ -13,6 +13,8 @@ from orunly.api.v1.schemas import (
     CustomScoreRequest,
     GeocodeHitOut,
     HealthResponse,
+    ListingAnalyzeRequest,
+    ListingAnalyzeResponse,
     MetricDefOut,
     MetricScoreBreakdownOut,
     MetricValueOut,
@@ -34,6 +36,7 @@ from orunly.domain.models import MetricValue, Region, RegionScore
 from orunly.domain.ports import RegionRepository
 from orunly.geo.geocoder import Geocoder
 from orunly.geo.spatial import find_region_for_point
+from orunly.ingestion.listing_parser import analyze_listing
 from orunly.packs.registry import get_city_pack, list_city_packs
 from orunly.scoring.engine import score_regions
 
@@ -341,4 +344,37 @@ async def ai_chat(
         tools_used=list(reply.tools_used),
         disclaimer=reply.disclaimer,
         degraded_reason=reply.degraded_reason,
+    )
+
+
+@router.post("/listings/analyze", response_model=ListingAnalyzeResponse)
+def analyze_pasted_listing(
+    body: ListingAnalyzeRequest,
+    repo: RepoDep,
+) -> ListingAnalyzeResponse:
+    result = analyze_listing(
+        text=body.text,
+        repo=repo,
+        url=body.url,
+        rent_eur_override=body.rent_eur,
+        area_sqm_override=body.area_sqm,
+        region_id_override=body.region_id,
+        city_id=body.city_id,
+        profile_id=body.profile_id,
+    )
+    return ListingAnalyzeResponse(
+        rent_eur=result.parsed.rent_eur,
+        area_sqm=result.parsed.area_sqm,
+        rooms=result.parsed.rooms,
+        postal_code=result.parsed.postal_code,
+        portal=result.parsed.portal,
+        price_per_sqm=result.price_per_sqm,
+        matched_region_id=result.matched_region_id,
+        matched_region_name=result.matched_region_name,
+        district_avg_rent_eur_sqm=result.district_avg_rent_eur_sqm,
+        delta_pct=result.delta_pct,
+        verdict=result.verdict,
+        district_score=result.district_score,
+        pros=list(result.pros),
+        cons=list(result.cons),
     )
