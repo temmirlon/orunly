@@ -125,6 +125,42 @@ MUNICH_METRICS: tuple[MetricDef, ...] = (
             "de": "Durchschnittliche Wohnfläche pro Wohnung in Quadratmetern.",
         },
     ),
+    MetricDef(
+        key="population_density",
+        category=MetricCategory.DEMOGRAPHICS,
+        unit="ppl/ha",
+        higher_is_better=False,
+        decimals=1,
+        label_i18n={"en": "Population Density", "de": "Bevölkerungsdichte"},
+        description_i18n={
+            "en": "Residents per hectare of district area (Indikatorenatlas 2025).",
+            "de": "Einwohner pro Hektar Bezirksfläche (Indikatorenatlas 2025).",
+        },
+    ),
+    MetricDef(
+        key="avg_age",
+        category=MetricCategory.DEMOGRAPHICS,
+        unit="yrs",
+        higher_is_better=False,
+        decimals=1,
+        label_i18n={"en": "Average Age", "de": "Durchschnittsalter"},
+        description_i18n={
+            "en": "Mean resident age in years (Indikatorenatlas 2025).",
+            "de": "Durchschnittsalter der Bevölkerung in Jahren (Indikatorenatlas 2025).",
+        },
+    ),
+    MetricDef(
+        key="single_households_pct",
+        category=MetricCategory.DEMOGRAPHICS,
+        unit="%",
+        higher_is_better=False,
+        decimals=1,
+        label_i18n={"en": "Single Households", "de": "Einpersonenhaushalte"},
+        description_i18n={
+            "en": "Share of single-person households (Indikatorenatlas 2025).",
+            "de": "Anteil der Einpersonenhaushalte (Indikatorenatlas 2025).",
+        },
+    ),
 )
 
 MUNICH_PROFILES: tuple[ScoreProfile, ...] = (

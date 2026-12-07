@@ -42,6 +42,10 @@ MUNICH_CKAN_API_URL: Final = "https://opendata.muenchen.de/api/3/action/package_
 MUNICH_INDIKATOR_FLAECHEN_PKG: Final = "indikatorenatlas-flaechen-flaechennutzung"
 MUNICH_INDIKATOR_KITA_PKG: Final = "indikatorenatlas-kinderbetreuung-betreuungsangebot-83r65mct"
 MUNICH_INDIKATOR_DENSITY_PKG: Final = "indikatorenatlas-bevoelkerung-bevoelkerungsdichte-83r65mct"
+MUNICH_INDIKATOR_AGE_PKG: Final = "indikatorenatlas-bevoelkerung-durchschnittsalter-83r65mct"
+MUNICH_INDIKATOR_SINGLES_PKG: Final = "indikatorenatlas-bevoelkerung-einpersonenhaushalte-83r65mct"
+# Official Bavaria VPI Nettokaltmieten factor (LfStat Bayern: 2022 avg 103.5 -> late 2026 ~114.5)
+BAVARIA_RENT_INDEX_2022_TO_2026: Final = 114.5 / 103.5
 MVV_GTFS_URL: Final = (
     "https://www.mvv-muenchen.de/fileadmin/mediapool/developer/opendata/gesamt_gtfs.zip"
 )

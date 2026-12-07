@@ -220,8 +220,10 @@ class LocalMunichRepository:
                 ),
             ]
             overridden: list[MetricValue] = []
+            seen_keys: set[str] = set()
             region_overrides = ingested.get(region_id, {})
             for mv in mvs:
+                seen_keys.add(mv.metric_key)
                 override = region_overrides.get(mv.metric_key)
                 if override is not None:
                     fetched = datetime.fromisoformat(str(override["fetched_at"]))
@@ -239,6 +241,23 @@ class LocalMunichRepository:
                     )
                 else:
                     overridden.append(mv)
+            # Include any additional ingested metrics beyond the baseline seed (e.g. demographics)
+            for extra_key, override in region_overrides.items():
+                if extra_key in seen_keys:
+                    continue
+                fetched = datetime.fromisoformat(str(override["fetched_at"]))
+                overridden.append(
+                    MetricValue(
+                        region_id=region_id,
+                        metric_key=extra_key,
+                        value=float(override["value"]),
+                        period=str(override["period"]),
+                        source_id=str(override["source_id"]),
+                        fetched_at=fetched,
+                        confidence=ConfidenceLevel(str(override["confidence"])),
+                        data_kind=str(override["data_kind"]),
+                    )
+                )
             self._metrics_by_region[region_id] = overridden
             self._all_metrics.extend(overridden)
 
