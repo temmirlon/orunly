@@ -4,7 +4,10 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
 
+from orunly.ai.advisor import LocationAdvisor
 from orunly.api.v1.schemas import (
+    AdvisorChatRequest,
+    AdvisorChatResponse,
     CityPackOut,
     CompareRequest,
     CustomScoreRequest,
@@ -47,8 +50,14 @@ def get_geocoder() -> Geocoder:
     raise RuntimeError("Geocoder dependency not configured")
 
 
+def get_advisor() -> LocationAdvisor:
+    """Overridden by the application factory."""
+    raise RuntimeError("Advisor dependency not configured")
+
+
 RepoDep = Annotated[RegionRepository, Depends(get_repository)]
 GeocoderDep = Annotated[Geocoder, Depends(get_geocoder)]
+AdvisorDep = Annotated[LocationAdvisor, Depends(get_advisor)]
 
 
 def _to_region_out(
@@ -311,3 +320,25 @@ async def geo_search_address(
             )
         )
     return results
+
+
+@router.post("/ai/chat", response_model=AdvisorChatResponse)
+async def ai_chat(
+    body: AdvisorChatRequest,
+    advisor: AdvisorDep,
+) -> AdvisorChatResponse:
+    reply = await advisor.ask(
+        body.question,
+        locale=body.locale,
+        profile_id=body.profile_id,
+        city_id=body.city_id,
+    )
+    return AdvisorChatResponse(
+        answer=reply.answer,
+        mode=reply.mode,
+        model=reply.model,
+        cited_sources=list(reply.cited_sources),
+        tools_used=list(reply.tools_used),
+        disclaimer=reply.disclaimer,
+        degraded_reason=reply.degraded_reason,
+    )

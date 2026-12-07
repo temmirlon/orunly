@@ -125,3 +125,20 @@ class PointLookupOut(BaseModel):
     lon: float
     match_mode: str
     region: RegionFeatureOut | None = None
+
+
+class AdvisorChatRequest(BaseModel):
+    question: str = Field(..., min_length=2, max_length=1000)
+    locale: str = "en"
+    profile_id: str = "balanced"
+    city_id: str = "de-by-munich"
+
+
+class AdvisorChatResponse(BaseModel):
+    answer: str
+    mode: str
+    model: str
+    cited_sources: list[str]
+    tools_used: list[str]
+    disclaimer: str
+    degraded_reason: str | None = None
