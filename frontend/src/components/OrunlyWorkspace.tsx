@@ -2,22 +2,26 @@
 
 import { useEffect, useMemo, useState } from "react";
 import {
+  FileSearch,
   Info,
   Layers,
   Moon,
   Scale,
   Search,
   SlidersHorizontal,
+  Sparkles,
   Sun,
   X,
 } from "lucide-react";
-import { fetchCities, fetchRegions } from "@/lib/api";
+import { fetchCities, fetchRegions, searchAddress } from "@/lib/api";
 import { formatNumber, pickI18n, t } from "@/lib/i18n";
 import { getRamp } from "@/lib/palette";
-import type { CityPack, Locale, RegionFeature, ThemeMode } from "@/lib/types";
+import type { CityPack, GeocodeHit, Locale, RegionFeature, ThemeMode } from "@/lib/types";
+import { AdvisorDrawer } from "./AdvisorDrawer";
 import { CityMap } from "./CityMap";
 import { CompareModal } from "./CompareModal";
 import { DistrictPanel } from "./DistrictPanel";
+import { ListingModal } from "./ListingModal";
 
 export function OrunlyWorkspace() {
   const [locale, setLocale] = useState<Locale>("en");
@@ -30,8 +34,11 @@ export function OrunlyWorkspace() {
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [showCompare, setShowCompare] = useState(false);
   const [showSources, setShowSources] = useState(false);
+  const [showAdvisor, setShowAdvisor] = useState(false);
+  const [showListing, setShowListing] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
+  const [addressHits, setAddressHits] = useState<GeocodeHit[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -101,6 +108,21 @@ export function OrunlyWorkspace() {
       .filter((r) => pickI18n(r.name_i18n, locale).toLowerCase().includes(q))
       .slice(0, 7);
   }, [regions, searchQuery, locale]);
+
+  // Debounced Nominatim address geocoding for street/landmark queries
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (!city || q.length < 4) {
+      setAddressHits([]);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      searchAddress(q, city.city_id)
+        .then((hits) => setAddressHits(hits.slice(0, 4)))
+        .catch(() => setAddressHits([]));
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery, city]);
 
   const legendStats = useMemo(() => {
     if (!regions.length) return { min: 0, max: 100 };
@@ -195,31 +217,90 @@ export function OrunlyWorkspace() {
             )}
           </div>
 
-          {searchOpen && filteredRegions.length > 0 && (
+          {searchOpen && (filteredRegions.length > 0 || addressHits.length > 0) && (
             <div className="glass-panel absolute left-0 right-0 top-11 z-30 overflow-hidden rounded-xl py-1">
-              {filteredRegions.map((r) => (
-                <button
-                  key={r.id}
-                  type="button"
-                  onClick={() => {
-                    setSelectedRegionId(r.id);
-                    setSearchQuery(pickI18n(r.name_i18n, locale));
-                    setSearchOpen(false);
-                  }}
-                  className="flex w-full items-center justify-between px-3.5 py-2 text-left text-xs text-[var(--ink)] hover:bg-[var(--surface-subtle)]"
-                >
-                  <span className="truncate">{pickI18n(r.name_i18n, locale)}</span>
-                  <span className="ml-2 shrink-0 text-[11px] font-medium text-[var(--accent)]">
-                    {formatNumber(r.score.total_score, locale, 0)}
-                  </span>
-                </button>
-              ))}
+              {filteredRegions.length > 0 && (
+                <>
+                  <div className="px-3.5 pt-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                    {t(locale, "districtsLabel")}
+                  </div>
+                  {filteredRegions.map((r) => (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedRegionId(r.id);
+                        setShowAdvisor(false);
+                        setSearchQuery(pickI18n(r.name_i18n, locale));
+                        setSearchOpen(false);
+                      }}
+                      className="flex w-full items-center justify-between px-3.5 py-2 text-left text-xs text-[var(--ink)] hover:bg-[var(--surface-subtle)]"
+                    >
+                      <span className="truncate">{pickI18n(r.name_i18n, locale)}</span>
+                      <span className="ml-2 shrink-0 text-[11px] font-medium text-[var(--accent)]">
+                        {formatNumber(r.score.total_score, locale, 0)}
+                      </span>
+                    </button>
+                  ))}
+                </>
+              )}
+              {addressHits.length > 0 && (
+                <>
+                  <div className="px-3.5 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                    {t(locale, "addressesLabel")}
+                  </div>
+                  {addressHits.map((h, i) => (
+                    <button
+                      key={`${h.lat}-${h.lon}-${i}`}
+                      type="button"
+                      onClick={() => {
+                        if (h.region_id) {
+                          setSelectedRegionId(h.region_id);
+                          setShowAdvisor(false);
+                        }
+                        setSearchQuery(h.display_name.split(",")[0] ?? h.display_name);
+                        setSearchOpen(false);
+                      }}
+                      className="flex w-full flex-col px-3.5 py-2 text-left text-xs text-[var(--ink)] hover:bg-[var(--surface-subtle)]"
+                    >
+                      <span className="truncate">{h.display_name}</span>
+                      {h.region_name && (
+                        <span className="text-[10px] text-[var(--accent)]">{h.region_name}</span>
+                      )}
+                    </button>
+                  ))}
+                </>
+              )}
             </div>
           )}
         </div>
 
-        {/* Theme & Locale & Sources */}
+        {/* AI Advisor, Listing Check, Theme & Locale & Sources */}
         <div className="glass-panel flex items-center gap-1 rounded-2xl p-1">
+          <button
+            type="button"
+            onClick={() => {
+              setShowAdvisor((v) => !v);
+              if (!showAdvisor) setSelectedRegionId(null);
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[11px] font-medium transition ${
+              showAdvisor
+                ? "bg-[var(--accent)] text-white"
+                : "text-[var(--ink)] hover:bg-[var(--surface-subtle)]"
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            {t(locale, "advisorTitle")}
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowListing(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[11px] font-medium text-[var(--ink)] transition hover:bg-[var(--surface-subtle)]"
+          >
+            <FileSearch className="h-3.5 w-3.5" />
+            {t(locale, "listingTitle")}
+          </button>
+          <span className="mx-0.5 h-3.5 w-px bg-[var(--border)]" />
           <button
             type="button"
             onClick={() => setLocale(locale === "en" ? "de" : "en")}
@@ -356,7 +437,7 @@ export function OrunlyWorkspace() {
       )}
 
       {/* Right District Dashboard Panel */}
-      {selectedRegion && (
+      {selectedRegion && !showAdvisor && (
         <DistrictPanel
           region={selectedRegion}
           metrics={city.metrics}
@@ -365,6 +446,30 @@ export function OrunlyWorkspace() {
           isCompared={compareIds.includes(selectedRegion.id)}
           onToggleCompare={toggleCompare}
           onClose={() => setSelectedRegionId(null)}
+        />
+      )}
+
+      {/* Grounded AI Advisor Drawer */}
+      {showAdvisor && (
+        <AdvisorDrawer
+          cityId={city.city_id}
+          profileId={profileId}
+          locale={locale}
+          onClose={() => setShowAdvisor(false)}
+        />
+      )}
+
+      {/* Listing Analyzer Modal (F-15) */}
+      {showListing && (
+        <ListingModal
+          cityId={city.city_id}
+          profileId={profileId}
+          locale={locale}
+          onSelectRegion={(id) => {
+            setSelectedRegionId(id);
+            setShowAdvisor(false);
+          }}
+          onClose={() => setShowListing(false)}
         />
       )}
 

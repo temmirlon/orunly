@@ -82,3 +82,39 @@ export interface RegionsCollection {
   profile_id: string;
   regions: RegionFeature[];
 }
+
+export interface GeocodeHit {
+  display_name: string;
+  lat: number;
+  lon: number;
+  region_id: string | null;
+  region_name: string | null;
+  source: string;
+}
+
+export interface AdvisorChatResponse {
+  answer: string;
+  mode: string;
+  model: string;
+  cited_sources: string[];
+  tools_used: string[];
+  disclaimer: string;
+  degraded_reason: string | null;
+}
+
+export interface ListingAnalyzeResponse {
+  rent_eur: number | null;
+  area_sqm: number | null;
+  rooms: number | null;
+  postal_code: string | null;
+  portal: string | null;
+  price_per_sqm: number | null;
+  matched_region_id: string | null;
+  matched_region_name: string | null;
+  district_avg_rent_eur_sqm: number | null;
+  delta_pct: number | null;
+  verdict: string;
+  district_score: number | null;
+  pros: string[];
+  cons: string[];
+}
