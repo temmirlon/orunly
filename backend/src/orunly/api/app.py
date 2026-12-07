@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from orunly.ai.advisor import LocationAdvisor
 from orunly.ai.providers import ToolCapableLLM, build_gemini_provider, build_ollama_provider
 from orunly.ai.tools import AdvisorToolbox
-from orunly.api.v1.routes import get_advisor, get_geocoder, get_repository
+from orunly.api.v1.routes import get_advisor, get_data_dir, get_geocoder, get_repository
 from orunly.api.v1.routes import router as v1_router
 from orunly.api.v1.schemas import ErrorResponse
 from orunly.core.config import Settings, get_settings
@@ -78,6 +78,7 @@ def create_app(
     application.dependency_overrides[get_repository] = lambda: repo
     application.dependency_overrides[get_geocoder] = lambda: geo_client
     application.dependency_overrides[get_advisor] = lambda: advisor
+    application.dependency_overrides[get_data_dir] = lambda: cfg.data_dir
     application.include_router(v1_router, prefix=API_V1_PREFIX)
     return application
 

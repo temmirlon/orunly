@@ -1,6 +1,8 @@
 """API v1 endpoints for cities, regions, scoring, comparison, and sources."""
 
-from typing import Annotated
+import json
+from pathlib import Path
+from typing import Annotated, Any, cast
 
 from fastapi import APIRouter, Depends, Query
 
@@ -37,6 +39,7 @@ from orunly.domain.ports import RegionRepository
 from orunly.geo.geocoder import Geocoder
 from orunly.geo.spatial import find_region_for_point
 from orunly.ingestion.listing_parser import analyze_listing
+from orunly.ingestion.zensus2022 import RENT_GRID_FILENAME
 from orunly.packs.registry import get_city_pack, list_city_packs
 from orunly.scoring.engine import score_regions
 
@@ -58,9 +61,15 @@ def get_advisor() -> LocationAdvisor:
     raise RuntimeError("Advisor dependency not configured")
 
 
+def get_data_dir() -> Path:
+    """Overridden by the application factory."""
+    raise RuntimeError("Data dir dependency not configured")
+
+
 RepoDep = Annotated[RegionRepository, Depends(get_repository)]
 GeocoderDep = Annotated[Geocoder, Depends(get_geocoder)]
 AdvisorDep = Annotated[LocationAdvisor, Depends(get_advisor)]
+DataDirDep = Annotated[Path, Depends(get_data_dir)]
 
 
 def _to_region_out(
@@ -378,3 +387,17 @@ def analyze_pasted_listing(
         pros=list(result.pros),
         cons=list(result.cons),
     )
+
+
+@router.get("/layers/rent-grid")
+def get_rent_grid_layer(
+    data_dir: DataDirDep,
+    city_id: str = Query(default=MUNICH_CITY_ID),
+) -> dict[str, Any]:
+    """Return official Destatis Zensus 2022 100m rent grid GeoJSON when ingested."""
+    if city_id != MUNICH_CITY_ID:
+        return {"type": "FeatureCollection", "features": []}
+    path = data_dir / RENT_GRID_FILENAME
+    if not path.is_file():
+        return {"type": "FeatureCollection", "features": []}
+    return cast(dict[str, Any], json.loads(path.read_text(encoding="utf-8")))

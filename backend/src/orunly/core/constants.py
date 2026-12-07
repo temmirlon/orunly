@@ -45,5 +45,14 @@ MUNICH_INDIKATOR_DENSITY_PKG: Final = "indikatorenatlas-bevoelkerung-bevoelkerun
 MVV_GTFS_URL: Final = (
     "https://www.mvv-muenchen.de/fileadmin/mediapool/developer/opendata/gesamt_gtfs.zip"
 )
+ZENSUS2022_RENT_100M_URL: Final = (
+    "https://www.destatis.de/static/DE/zensus/gitterdaten/"
+    "Durchschnittliche_Nettokaltmiete_und_Anzahl_der_Wohnungen.zip"
+)
+ZENSUS2022_AREA_100M_URL: Final = (
+    "https://www.destatis.de/static/DE/zensus/gitterdaten/"
+    "Durchschnittliche_Flaeche_je_Wohnung_in_Gitterzellen.zip"
+)
+OVERPASS_API_URL: Final = "https://overpass-api.de/api/interpreter"
 NOMINATIM_SEARCH_URL: Final = "https://nominatim.openstreetmap.org/search"
 NOMINATIM_MUNICH_VIEWBOX: Final = "11.36,48.25,11.73,48.06"

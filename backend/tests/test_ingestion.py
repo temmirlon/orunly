@@ -5,6 +5,7 @@ from pathlib import Path
 from orunly.ingestion.munich_indikatorenatlas import parse_indikator_csv
 from orunly.ingestion.mvv_gtfs import compute_transit_scores_from_stops
 from orunly.ingestion.store import load_ingested_metrics, upsert_ingested_metrics
+from orunly.ingestion.zensus2022 import aggregate_zensus_area_100m, aggregate_zensus_rent_100m
 
 SAMPLE_INDIKATOR_CSV = """"Indikator","Ausprägung","Jahr","Raumbezug","Indikatorwert"
 "Flächennutzung","Wald-, Wasser- und Erholungsfläche","2024","01 Altstadt - Lehel","16.0"
@@ -64,3 +65,35 @@ def test_upsert_ingested_metrics_is_idempotent(tmp_path: Path) -> None:
     upsert_ingested_metrics(tmp_path, [{**record, "value": 18.0}])
     loaded = load_ingested_metrics(tmp_path)
     assert loaded["de-by-munich-sb01"]["green_space_pct"]["value"] == 18.0
+
+
+def test_zensus2022_100m_aggregation() -> None:
+    from pyproj import Transformer
+
+    tr = Transformer.from_crs("EPSG:4326", "EPSG:3035", always_xy=True)
+    x1, y1 = tr.transform(11.575, 48.137)
+    x2, y2 = tr.transform(11.576, 48.138)
+    geometries = {
+        "01": {
+            "type": "Polygon",
+            "coordinates": [
+                [[11.56, 48.13], [11.59, 48.13], [11.59, 48.15], [11.56, 48.15], [11.56, 48.13]]
+            ],
+        }
+    }
+    rent_csv = (
+        "GITTER_ID_100m;x_mp_100m;y_mp_100m;durchschnMieteQM;AnzahlWohnungen;werterlaeuternde_Zeichen\n"
+        f"c1;{int(x1)};{int(y1)};14,00;10;\n"
+        f"c2;{int(x2)};{int(y2)};18,00;30;\n"
+    )
+    avgs, features = aggregate_zensus_rent_100m(rent_csv, geometries)
+    assert avgs["01"] == 17.0
+    assert len(features) == 2
+
+    area_csv = (
+        "GITTER_ID_100m;x_mp_100m;y_mp_100m;durchschnFlaechejeWohn;werterlaeuternde_Zeichen\n"
+        f"c1;{int(x1)};{int(y1)};60,0;\n"
+        f"c2;{int(x2)};{int(y2)};80,0;\n"
+    )
+    area_avgs = aggregate_zensus_area_100m(area_csv, geometries)
+    assert area_avgs["01"] == 70.0
