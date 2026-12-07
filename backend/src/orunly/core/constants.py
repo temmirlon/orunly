@@ -1,0 +1,40 @@
+"""Named constants — no magic numbers or strings scattered across the codebase."""
+
+from typing import Final
+
+APP_NAME: Final = "orunly"
+APP_VERSION: Final = "0.1.0"
+API_V1_PREFIX: Final = "/api/v1"
+
+DEFAULT_ENV: Final = "development"
+DEFAULT_LOG_LEVEL: Final = "INFO"
+DEFAULT_LOG_DIR: Final = "logs"
+DEFAULT_DATA_DIR: Final = "data"
+DEFAULT_LOG_FILE_NAME: Final = "orunly.jsonl"
+LOG_MAX_BYTES: Final = 10 * 1024 * 1024
+LOG_BACKUP_COUNT: Final = 5
+REQUEST_ID_HEADER: Final = "X-Request-ID"
+
+SCORE_SCALE_MIN: Final = 0.0
+SCORE_SCALE_MAX: Final = 100.0
+SCORE_NEUTRAL: Final = 50.0
+PRO_THRESHOLD_SCORE: Final = 68.0
+CON_THRESHOLD_SCORE: Final = 38.0
+MAX_COMPARE_REGIONS: Final = 4
+MIN_COMPARE_REGIONS: Final = 2
+
+HTTP_TIMEOUT_SECONDS: Final = 30.0
+USER_AGENT: Final = f"{APP_NAME}/{APP_VERSION} (+https://github.com/temmirlon/orunly)"
+
+MUNICH_CITY_ID: Final = "de-by-munich"
+MUNICH_COUNTRY_CODE: Final = "DE"
+MUNICH_CURRENCY: Final = "EUR"
+MUNICH_CENTER_LAT: Final = 48.137154
+MUNICH_CENTER_LON: Final = 11.576124
+MUNICH_DEFAULT_ZOOM: Final = 11.4
+MUNICH_WFS_DISTRICTS_URL: Final = (
+    "https://geoportal.muenchen.de/geoserver/gsm_wfs/ows"
+    "?service=WFS&version=1.0.0&request=GetFeature"
+    "&typeName=gsm_wfs:vablock_stadtbezirk"
+    "&outputFormat=application/json&srsName=EPSG:4326"
+)

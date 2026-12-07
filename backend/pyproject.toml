@@ -1,0 +1,51 @@
+[project]
+name = "orunly-backend"
+version = "0.1.0"
+description = "orunly — modular monolith backend for urban location & real estate intelligence"
+requires-python = ">=3.13"
+dependencies = [
+    "alembic>=1.16.0",
+    "fastapi>=0.115.0",
+    "geoalchemy2>=0.17.0",
+    "httpx>=0.28.0",
+    "psycopg[binary]>=3.2.0",
+    "pydantic>=2.11.0",
+    "pydantic-settings>=2.9.0",
+    "shapely>=2.1.0",
+    "sqlalchemy>=2.0.40",
+    "uvicorn[standard]>=0.34.0",
+]
+
+[dependency-groups]
+dev = [
+    "pyright>=1.1.400",
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.26.0",
+    "ruff>=0.11.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/orunly"]
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.pyright]
+pythonVersion = "3.13"
+typeCheckingMode = "strict"
+venvPath = "."
+venv = ".venv"
+include = ["src", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"

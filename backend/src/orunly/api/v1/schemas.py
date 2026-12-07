@@ -1,0 +1,106 @@
+"""Pydantic response and request schemas for API v1."""
+
+from datetime import datetime
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+
+class ErrorResponse(BaseModel):
+    code: str
+    message_key: str
+    details: dict[str, Any] = Field(default_factory=dict)
+
+
+class HealthResponse(BaseModel):
+    status: str
+    version: str
+    districts_with_geometry: int
+
+
+class SourceOut(BaseModel):
+    id: str
+    name: str
+    url: str
+    license: str
+    attribution: str
+    terms_status: str
+
+
+class MetricDefOut(BaseModel):
+    key: str
+    category: str
+    unit: str
+    higher_is_better: bool
+    decimals: int
+    label_i18n: dict[str, str]
+    description_i18n: dict[str, str]
+
+
+class ScoreProfileOut(BaseModel):
+    id: str
+    name_i18n: dict[str, str]
+    weights: dict[str, float]
+
+
+class CityPackOut(BaseModel):
+    city_id: str
+    country_code: str
+    name_i18n: dict[str, str]
+    currency: str
+    default_locale: str
+    center_lat: float
+    center_lon: float
+    default_zoom: float
+    metrics: list[MetricDefOut]
+    profiles: list[ScoreProfileOut]
+    sources: list[SourceOut]
+
+
+class MetricValueOut(BaseModel):
+    metric_key: str
+    value: float
+    period: str
+    source_id: str
+    fetched_at: datetime
+    confidence: str
+    data_kind: str
+
+
+class MetricScoreBreakdownOut(BaseModel):
+    metric_key: str
+    raw_value: float
+    normalized_score: float
+    weight: float
+    weighted_contribution: float
+
+
+class RegionScoreOut(BaseModel):
+    total_score: float
+    breakdown: list[MetricScoreBreakdownOut]
+    pros: list[str]
+    cons: list[str]
+
+
+class RegionFeatureOut(BaseModel):
+    id: str
+    level: str
+    name_i18n: dict[str, str]
+    center_lat: float
+    center_lon: float
+    external_ids: dict[str, str]
+    geometry: dict[str, Any] | None
+    metrics: dict[str, MetricValueOut]
+    score: RegionScoreOut
+
+
+class RegionsCollectionOut(BaseModel):
+    city_id: str
+    profile_id: str
+    regions: list[RegionFeatureOut]
+
+
+class CompareRequest(BaseModel):
+    city_id: str
+    region_ids: list[str]
+    weights: dict[str, float] = Field(default_factory=dict)
